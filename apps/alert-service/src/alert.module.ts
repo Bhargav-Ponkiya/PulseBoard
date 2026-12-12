@@ -1,51 +1,84 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
-import Redis from 'ioredis';
-import { RabbitMQModule } from '@app/rabbitmq';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AiModule } from '@app/ai';
 import {
-  DatabaseModule,
-  Incident,
+  AlertGate,
+  HealthModule,
+  LivePublisher,
+  RedisModule,
+} from '@app/common';
+import { alertEnv, validateEnv } from '@app/config';
+import {
   AlertChannel,
+  Commit,
+  DatabaseModule,
+  ErrorSignature,
+  ErrorSignatureSchema,
+  Incident,
+  IncidentEvent,
   Log,
   LogSchema,
-  Metric,
-  MetricSchema,
+  Monitor,
+  Project,
 } from '@app/database';
-import { CryptoService } from './crypto/crypto.service';
-import { GithubService } from './github/github.service';
-import { AiService } from './ai/ai.service';
-import { WebhookService } from './webhooks/webhook.service';
-import { AlertConsumer } from './alert/alert.consumer';
-import { HealthController } from './health/health.controller';
+import { LoggerModule } from '@app/logger';
+import { RabbitMQModule } from '@app/rabbitmq';
+import { IncidentConsumers } from './consumers/incident.consumers';
+import { CommitCorrelationService } from './correlation/commit-correlation.service';
+import { GithubClient } from './correlation/github.client';
+import { SimilarityService } from './correlation/similarity.service';
+import { AlertHealthChecks } from './health/alert-health.checks';
+import { ActiveIncidentRegistry } from './incidents/active-incident.registry';
+import { EvidenceService } from './incidents/evidence.service';
+import { IncidentPipeline } from './incidents/incident-pipeline.service';
+import { ResolutionService } from './incidents/resolution.service';
+import { TimelineService } from './incidents/timeline.service';
+import { NotifierService } from './notify/notifier.service';
+import { RcaService } from './rca/rca.service';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      cache: true,
+      validate: validateEnv(alertEnv, 'alert-service'),
     }),
+    LoggerModule,
+    RedisModule,
     DatabaseModule,
-    RabbitMQModule,
+    TypeOrmModule.forFeature([
+      Incident,
+      IncidentEvent,
+      Project,
+      Monitor,
+      Commit,
+      AlertChannel,
+    ]),
     MongooseModule.forFeature([
       { name: Log.name, schema: LogSchema },
-      { name: Metric.name, schema: MetricSchema },
+      { name: ErrorSignature.name, schema: ErrorSignatureSchema },
     ]),
-    TypeOrmModule.forFeature([Incident, AlertChannel]),
+    RabbitMQModule.forService('alert-service'),
+    AiModule,
+    HealthModule.forService('alert-service'),
   ],
-  controllers: [HealthController],
   providers: [
-    CryptoService,
-    GithubService,
-    AiService,
-    WebhookService,
-    AlertConsumer,
-    {
-      provide: 'REDIS_CLIENT',
-      useFactory: (configService: ConfigService) =>
-        new Redis(configService.getOrThrow<string>('REDIS_URL')),
-      inject: [ConfigService],
-    },
+    AlertGate,
+    LivePublisher,
+    ActiveIncidentRegistry,
+    TimelineService,
+    EvidenceService,
+    GithubClient,
+    CommitCorrelationService,
+    SimilarityService,
+    NotifierService,
+    IncidentPipeline,
+    RcaService,
+    ResolutionService,
+    IncidentConsumers,
+    AlertHealthChecks,
   ],
 })
 export class AlertModule {}
