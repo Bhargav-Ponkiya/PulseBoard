@@ -1,4 +1,4 @@
-import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from './base.entity';
 import { Project } from './project.entity';
 
@@ -16,7 +16,7 @@ export class AlertChannel extends BaseEntity {
   @Column({ type: 'varchar', length: 100 })
   name: string;
 
-  @Column({ type: 'enum', enum: ChannelType })
+  @Column({ type: 'varchar', length: 16 })
   type: ChannelType;
 
   @Column({ type: 'text' })
@@ -24,6 +24,16 @@ export class AlertChannel extends BaseEntity {
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  lastDeliveryAt: Date | null;
+
+  /** HTTP status of the last delivery, or null when it failed before a response. */
+  @Column({ type: 'int', nullable: true })
+  lastDeliveryStatus: number | null;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  lastDeliveryError: string | null;
 
   @ManyToOne(() => Project, (project) => project.alertChannels, {
     onDelete: 'CASCADE',

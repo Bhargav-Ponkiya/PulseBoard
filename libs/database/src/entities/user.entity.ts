@@ -1,4 +1,4 @@
-import { Entity, Column, OneToMany } from 'typeorm';
+import { Column, Entity, OneToMany } from 'typeorm';
 import { BaseEntity } from './base.entity';
 import { Project } from './project.entity';
 
@@ -20,7 +20,7 @@ export class User extends BaseEntity {
     type: 'text',
     nullable: true,
     select: false,
-    comment: 'AES-256 encrypted',
+    comment: 'AES-256-GCM encrypted',
   })
   githubAccessToken: string | null;
 
@@ -29,6 +29,10 @@ export class User extends BaseEntity {
 
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
+
+  /** The shared, read-only demo account. */
+  @Column({ type: 'boolean', default: false })
+  isDemo: boolean;
 
   @OneToMany(() => Project, (project) => project.user)
   projects: Project[];

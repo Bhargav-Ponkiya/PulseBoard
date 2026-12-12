@@ -1,22 +1,23 @@
 import 'reflect-metadata';
-import { DataSource } from 'typeorm';
 import { config } from 'dotenv';
 import { join } from 'path';
-import { User } from './entities/user.entity';
-import { Project } from './entities/project.entity';
-import { Monitor } from './entities/monitor.entity';
-import { Incident } from './entities/incident.entity';
-import { AlertChannel } from './entities/alert-channel.entity';
+import { DataSource } from 'typeorm';
+import { ENTITIES } from './entities';
+import { MIGRATIONS } from './migrations';
 
-// Load environment variables from the root .env file
+// Standalone TypeORM CLI entry point (outside Nest, so ConfigService is not available).
 config({ path: join(process.cwd(), '.env') });
+
+const url = process.env.DATABASE_URL;
+if (!url) {
+  throw new Error('DATABASE_URL is not set');
+}
 
 export const AppDataSource = new DataSource({
   type: 'postgres',
-  url: process.env.DATABASE_URL,
-  synchronize: false, // Must be false for production/migrations
-  logging: true,
-  entities: [User, Project, Monitor, Incident, AlertChannel],
-  migrations: [join(__dirname, 'migrations', '*{.ts,.js}')],
-  subscribers: [],
+  url,
+  synchronize: false,
+  logging: ['error', 'warn', 'migration'],
+  entities: ENTITIES,
+  migrations: MIGRATIONS,
 });

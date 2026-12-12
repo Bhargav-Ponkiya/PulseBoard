@@ -1,11 +1,9 @@
-import { Entity, Column, ManyToOne, OneToMany, JoinColumn } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from './base.entity';
 import { Project } from './project.entity';
-import { Incident } from './incident.entity';
 
 export enum MonitorType {
   HTTP = 'http',
-  TCP = 'tcp',
 }
 
 export enum MonitorStatus {
@@ -22,13 +20,17 @@ export class Monitor extends BaseEntity {
   @Column({ type: 'varchar', length: 100 })
   name: string;
 
+  /** Service name this monitor belongs to; incidents are grouped by service. */
+  @Column({ type: 'varchar', length: 100, default: 'default' })
+  service: string;
+
   @Column({ type: 'varchar', length: 500 })
   url: string;
 
-  @Column({ type: 'enum', enum: MonitorType, default: MonitorType.HTTP })
+  @Column({ type: 'varchar', length: 16, default: MonitorType.HTTP })
   type: MonitorType;
 
-  @Column({ type: 'int', default: 60 })
+  @Column({ type: 'int', default: 300 })
   intervalSeconds: number;
 
   @Column({ type: 'int', default: 200 })
@@ -40,8 +42,11 @@ export class Monitor extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   isActive: boolean;
 
-  @Column({ type: 'enum', enum: MonitorStatus, default: MonitorStatus.PENDING })
+  @Column({ type: 'varchar', length: 16, default: MonitorStatus.PENDING })
   currentStatus: MonitorStatus;
+
+  @Column({ type: 'int', nullable: true })
+  lastLatencyMs: number | null;
 
   @Column({ type: 'timestamptz', nullable: true })
   lastCheckedAt: Date | null;
@@ -51,7 +56,4 @@ export class Monitor extends BaseEntity {
   })
   @JoinColumn({ name: 'projectId' })
   project: Project;
-
-  @OneToMany(() => Incident, (incident) => incident.monitor)
-  incidents: Incident[];
 }
