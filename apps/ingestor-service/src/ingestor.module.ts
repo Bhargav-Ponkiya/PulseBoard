@@ -1,50 +1,71 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
-import Redis from 'ioredis';
-import { RabbitMQModule } from '@app/rabbitmq';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { AiModule } from '@app/ai';
 import {
+  AlertGate,
+  HealthModule,
+  LivePublisher,
+  RateLimiter,
+  RedisModule,
+} from '@app/common';
+import { ingestorEnv, validateEnv } from '@app/config';
+import {
+  Commit,
   DatabaseModule,
-  Project,
-  Monitor,
-  Metric,
-  MetricSchema,
+  ErrorSignature,
+  ErrorSignatureSchema,
   Log,
   LogSchema,
+  Metric,
+  MetricSchema,
+  Monitor,
+  Project,
 } from '@app/database';
-import { MetricsConsumer } from './consumers/metrics.consumer';
+import { LoggerModule } from '@app/logger';
+import { RabbitMQModule } from '@app/rabbitmq';
 import { LogsConsumer } from './consumers/logs.consumer';
+import { MetricsConsumer } from './consumers/metrics.consumer';
+import { IngestorHealthChecks } from './health/ingestor-health.checks';
+import { ApiKeyGuard } from './ingest/api-key.guard';
 import { IngestController } from './ingest/ingest.controller';
-import { ApiKeyGuard } from './ingest/guards/api-key.guard';
-import { CacheService } from './cache/cache.service';
-import { HealthController } from './health/health.controller';
+import { ErrorRateEvaluator } from './signals/error-rate.evaluator';
+import { ProjectSettingsCache } from './signals/project-settings.cache';
+import { SignatureService } from './signals/signature.service';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      cache: true,
+      validate: validateEnv(ingestorEnv, 'ingestor-service'),
     }),
+    LoggerModule,
+    RedisModule,
     DatabaseModule,
-    RabbitMQModule,
+    TypeOrmModule.forFeature([Project, Monitor, Commit]),
     MongooseModule.forFeature([
-      { name: Metric.name, schema: MetricSchema },
       { name: Log.name, schema: LogSchema },
+      { name: Metric.name, schema: MetricSchema },
+      { name: ErrorSignature.name, schema: ErrorSignatureSchema },
     ]),
-    TypeOrmModule.forFeature([Project, Monitor]),
+    RabbitMQModule.forService('ingestor-service'),
+    AiModule,
+    HealthModule.forService('ingestor-service'),
   ],
-  controllers: [IngestController, HealthController],
+  controllers: [IngestController],
   providers: [
-    MetricsConsumer,
-    LogsConsumer,
-    CacheService,
+    AlertGate,
+    LivePublisher,
+    RateLimiter,
     ApiKeyGuard,
-    {
-      provide: 'REDIS_CLIENT',
-      useFactory: (configService: ConfigService) =>
-        new Redis(configService.getOrThrow<string>('REDIS_URL')),
-      inject: [ConfigService],
-    },
+    ProjectSettingsCache,
+    SignatureService,
+    ErrorRateEvaluator,
+    LogsConsumer,
+    MetricsConsumer,
+    IngestorHealthChecks,
   ],
 })
 export class IngestorModule {}

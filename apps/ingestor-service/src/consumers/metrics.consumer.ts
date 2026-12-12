@@ -1,179 +1,92 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { RabbitSubscribe } from '@golevelup/nestjs-rabbitmq';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Model } from 'mongoose';
+import { ConsumeMessage } from 'amqplib';
+import { Model, mongo } from 'mongoose';
 import { Repository } from 'typeorm';
-import { RabbitSubscribe } from '@golevelup/nestjs-rabbitmq';
+import { LivePublisher } from '@app/common';
+import { EventEnvelope } from '@app/contracts';
 import { Metric, Monitor, MonitorStatus } from '@app/database';
-import { MetricPayload } from '@app/common';
-import { EXCHANGES, QUEUES, ROUTING_KEYS } from '@app/rabbitmq';
-import { CacheService } from '../cache/cache.service';
+import { MessageProcessor, QUEUES, subscribeTo } from '@app/rabbitmq';
 
-interface BufferEntry {
-  doc: Record<string, unknown>;
-  projectId: string;
-}
-
+/**
+ * Stores uptime check results in MongoDB (7-day TTL) and streams them live.
+ * Postgres is written only when a monitor changes state, so the free Postgres
+ * compute can scale to zero between changes.
+ */
 @Injectable()
-export class MetricsConsumer implements OnModuleDestroy {
-  private readonly logger = new Logger(MetricsConsumer.name);
-  private buffer: BufferEntry[] = [];
-  private flushTimer: NodeJS.Timeout | null = null;
-  private flushing = false;
-  private readonly BATCH_SIZE = 50;
-  private readonly FLUSH_INTERVAL_MS = 500;
+export class MetricsConsumer {
+  private readonly lastStatus = new Map<string, MonitorStatus>();
 
   constructor(
-    @InjectModel(Metric.name)
-    private readonly metricModel: Model<Metric>,
-    @InjectRepository(Monitor)
-    private readonly monitorRepository: Repository<Monitor>,
-    private readonly cacheService: CacheService,
+    private readonly processor: MessageProcessor,
+    @InjectModel(Metric.name) private readonly metrics: Model<Metric>,
+    @InjectRepository(Monitor) private readonly monitors: Repository<Monitor>,
+    private readonly live: LivePublisher,
   ) {}
 
-  /** Flushes remaining metrics on shutdown and clears the flush timer. */
-  async onModuleDestroy(): Promise<void> {
-    if (this.flushTimer) {
-      clearTimeout(this.flushTimer);
-      this.flushTimer = null;
-    }
-    if (this.buffer.length > 0) {
-      await this.flush();
-    }
+  /** Handles one metric.recorded event. */
+  @RabbitSubscribe(subscribeTo(QUEUES.INGESTOR_METRICS))
+  async onMetric(message: unknown, amqpMsg: ConsumeMessage): Promise<void> {
+    await this.processor.process<'metric.recorded'>(
+      QUEUES.INGESTOR_METRICS,
+      message,
+      amqpMsg,
+      (event) => this.handle(event),
+    );
   }
 
-  @RabbitSubscribe({
-    exchange: EXCHANGES.TELEMETRY,
-    routingKey: ['metric.raw', 'metric.*', 'metric.#'],
-    queue: QUEUES.INGESTOR_METRIC.name,
-    createQueueIfNotExists: true,
-    queueOptions: {
-      durable: true,
-      deadLetterExchange: EXCHANGES.DLX,
-      deadLetterRoutingKey: 'dlq',
-    },
-  })
-  /** Buffers an incoming metric and updates monitor status, flushing when batch threshold is met. */
-  async handleMetric(payload: MetricPayload): Promise<void> {
-    const doc: Record<string, unknown> = {
-      monitorId: payload.monitorId,
-      projectId: payload.projectId,
-      status: payload.status,
-      statusCode: payload.statusCode,
-      latencyMs: payload.latencyMs,
-      errorCode: payload.errorCode ?? null,
-      timestamp: payload.timestamp ?? new Date(),
-    };
-
-    this.buffer.push({ doc, projectId: payload.projectId });
-
-    if (payload.status === 'DOWN') {
-      try {
-        await this.monitorRepository.update(
-          { id: payload.monitorId },
-          { currentStatus: MonitorStatus.DOWN, lastCheckedAt: new Date() },
-        );
-      } catch (err) {
-        this.logger.error(`Failed to set monitor ${payload.monitorId} status to DOWN`, err);
-      }
-    } else if (payload.status === 'UP') {
-      try {
-        await this.monitorRepository.update(
-          { id: payload.monitorId },
-          { currentStatus: MonitorStatus.UP, lastCheckedAt: new Date() },
-        );
-      } catch (err) {
-        this.logger.error(`Failed to set monitor ${payload.monitorId} status to UP`, err);
-      }
-    }
-
-    if (this.buffer.length >= this.BATCH_SIZE && !this.flushing) {
-      await this.flush();
-    } else if (!this.flushTimer) {
-      this.flushTimer = setTimeout(() => {
-        this.flush().catch((err) =>
-          this.logger.error('Metrics flush failed', err),
-        );
-      }, this.FLUSH_INTERVAL_MS);
-    }
-  }
-
-  @RabbitSubscribe({
-    exchange: EXCHANGES.EVENTS,
-    routingKey: ROUTING_KEYS.INCIDENT_RESOLVED,
-    queue: QUEUES.INGESTOR_RESOLVED.name,
-    createQueueIfNotExists: false,
-  })
-  /** Handles incident resolved events and updates the monitor status to UP. */
-  async handleResolved(payload: { monitorId: string }): Promise<void> {
+  private async handle(event: EventEnvelope<'metric.recorded'>): Promise<void> {
+    const m = event.payload;
     try {
-      await this.monitorRepository
-        .createQueryBuilder()
-        .update(Monitor)
-        .set({ currentStatus: MonitorStatus.UP, lastCheckedAt: new Date() })
-        .where('id = :id AND currentStatus IN (:...statuses)', {
-          id: payload.monitorId,
-          statuses: [MonitorStatus.DOWN, MonitorStatus.PENDING],
-        })
-        .execute();
-    } catch (err) {
-      this.logger.error(
-        `Failed to update monitor ${payload.monitorId} status to UP`,
-        err,
+      await this.metrics.create({
+        eventId: event.id,
+        monitorId: m.monitorId,
+        projectId: m.projectId,
+        service: m.service,
+        status: m.status,
+        statusCode: m.statusCode,
+        latencyMs: m.latencyMs,
+        errorCode: m.errorCode,
+        timestamp: m.checkedAt,
+      });
+    } catch (error) {
+      if (!(error instanceof mongo.MongoServerError && error.code === 11000))
+        throw error;
+      return; // already stored: redelivery
+    }
+
+    const status = m.status === 'UP' ? MonitorStatus.UP : MonitorStatus.DOWN;
+    let previous = this.lastStatus.get(m.monitorId);
+    if (previous === undefined) {
+      const row = await this.monitors.findOne({
+        where: { id: m.monitorId },
+        select: { id: true, currentStatus: true },
+      });
+      if (!row) return; // monitor deleted meanwhile
+      previous = row.currentStatus;
+    }
+    if (previous !== status) {
+      await this.monitors.update(
+        { id: m.monitorId },
+        {
+          currentStatus: status,
+          lastCheckedAt: m.checkedAt,
+          lastLatencyMs: m.latencyMs,
+        },
       );
     }
-  }
+    this.lastStatus.set(m.monitorId, status);
 
-  /** Writes buffered metrics to MongoDB and publishes live stream updates. */
-  private async flush(): Promise<void> {
-    if (this.flushing || this.buffer.length === 0) return;
-
-    this.flushing = true;
-
-    if (this.flushTimer) {
-      clearTimeout(this.flushTimer);
-      this.flushTimer = null;
-    }
-
-    let batch: BufferEntry[];
-    batch = this.buffer.splice(0, this.BATCH_SIZE);
-
-    const docs = batch.map((entry) => entry.doc);
-
-    let insertedCount = docs.length;
-    try {
-      const result = await this.metricModel.insertMany(docs, { ordered: false });
-      insertedCount = result.length;
-    } catch (err) {
-      const mongoError = err as { result?: { nInserted?: number } };
-      insertedCount = mongoError.result?.nInserted ?? 0;
-      if (insertedCount > 0) {
-        this.logger.warn(`Partial insert: ${insertedCount}/${docs.length} metrics written`);
-      } else {
-        this.logger.error('Metric batch insert failed entirely', err);
-        this.flushing = false;
-        return;
-      }
-    }
-
-    const projectIds = [...new Set(batch.map((entry) => entry.projectId))];
-    for (const projectId of projectIds) {
-      const projectDocs = batch.filter((e) => e.projectId === projectId);
-      const latestMetric = projectDocs.sort(
-        (a, b) => new Date(b.doc.timestamp as any).getTime() - new Date(a.doc.timestamp as any).getTime(),
-      )[0];
-      if (latestMetric) {
-        try {
-          await this.cacheService.publish(`live:stream:${projectId}`, {
-            type: 'METRIC',
-            ...latestMetric.doc,
-          });
-        } catch (publishErr) {
-          this.logger.error(`Failed to publish live metric for project ${projectId}`, publishErr);
-        }
-      }
-    }
-
-    this.flushing = false;
+    await this.live.publish(m.projectId, {
+      type: 'METRIC',
+      monitorId: m.monitorId,
+      service: m.service,
+      status: m.status,
+      latencyMs: m.latencyMs,
+      statusCode: m.statusCode,
+      checkedAt: m.checkedAt.toISOString(),
+    });
   }
 }

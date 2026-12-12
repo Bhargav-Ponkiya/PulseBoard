@@ -1,95 +1,130 @@
 import {
-  Controller,
-  Post,
   Body,
-  UseGuards,
+  Controller,
   HttpCode,
-  HttpException,
   HttpStatus,
+  Post,
   Req,
+  UseGuards,
 } from '@nestjs/common';
-import { AmqpConnection } from '@golevelup/nestjs-rabbitmq';
-import { Request } from 'express';
-import { EXCHANGES, ROUTING_KEYS } from '@app/rabbitmq';
-import { ApiKeyGuard } from './guards/api-key.guard';
-import { CacheService } from '../cache/cache.service';
-import { IngestLogDto } from './dto/ingest-log.dto';
-import { IngestMetricDto } from './dto/ingest-metric.dto';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { getCorrelationId, RateLimiter } from '@app/common';
+import { Commit } from '@app/database';
+import { EventPublisher } from '@app/rabbitmq';
+import {
+  ApiKeyGuard,
+  ApiKeyProject,
+  RequestWithProject,
+} from './api-key.guard';
+import { IngestCommitsDto } from './dto/ingest-commits.dto';
+import { IngestLogsDto } from './dto/ingest-logs.dto';
 
-@UseGuards(ApiKeyGuard)
+const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
+
 @Controller('ingest')
+@UseGuards(ApiKeyGuard)
 export class IngestController {
-  private readonly RATE_LIMIT_MAX = 1000;
-  private readonly RATE_LIMIT_WINDOW = 60;
-
   constructor(
-    private readonly amqpConnection: AmqpConnection,
-    private readonly cacheService: CacheService,
+    private readonly publisher: EventPublisher,
+    private readonly limiter: RateLimiter,
+    private readonly config: ConfigService,
+    @InjectRepository(Commit) private readonly commits: Repository<Commit>,
   ) {}
 
+  /** Accepts up to 100 log lines and queues them for storage and alerting (202). */
   @Post('logs')
-  @HttpCode(202)
-  /** Accepts a log entry and publishes it to RabbitMQ for ingestion. */
-  async ingestLog(
-    @Body() dto: IngestLogDto,
-    @Req() req: Request & { projectId?: string },
-  ) {
-    const projectId = req.projectId;
-
-    await this.checkRateLimit(`rate:ingest:logs:${projectId}`);
-
-    await this.amqpConnection.publish(
-      EXCHANGES.TELEMETRY,
-      ROUTING_KEYS.LOG_RAW,
-      {
-        projectId,
-        level: dto.level,
-        message: dto.message,
-        metadata: dto.metadata ?? {},
-        timestamp: new Date(),
-      },
+  @HttpCode(HttpStatus.ACCEPTED)
+  async ingestLogs(
+    @Req() req: RequestWithProject,
+    @Body() dto: IngestLogsDto,
+  ): Promise<{
+    accepted: number;
+    eventId: string;
+    correlationId: string | undefined;
+  }> {
+    const project = this.projectOf(req);
+    await this.limiter.consume(
+      `ingest:req:${project.id}`,
+      this.config.get<number>('INGEST_RATE_PER_MINUTE') ?? 600,
+      60,
+      'Ingest rate limit reached for this project. Batch logs (up to 100 per request) or slow down.',
+    );
+    const day = new Date().toISOString().slice(0, 10);
+    await this.limiter.consume(
+      `ingest:day:${project.id}:${day}`,
+      this.config.get<number>('INGEST_DAILY_REQUESTS_PER_PROJECT') ?? 2000,
+      86400,
+      'Daily ingest quota reached for this project.',
     );
 
-    return { accepted: true };
+    const now = Date.now();
+    const envelope = await this.publisher.publish('log.received', {
+      projectId: project.id,
+      logs: dto.logs.map((log) => {
+        const parsed = log.timestamp ? Date.parse(log.timestamp) : now;
+        return {
+          service: log.service ?? 'default',
+          level: log.level,
+          message: log.message,
+          metadata: log.metadata ?? {},
+          traceId: log.traceId ?? null,
+          timestamp: new Date(Math.min(parsed, now + MAX_CLOCK_SKEW_MS)),
+        };
+      }),
+    });
+    return {
+      accepted: dto.logs.length,
+      eventId: envelope.id,
+      correlationId: getCorrelationId(),
+    };
   }
 
-  @Post('metrics')
-  @HttpCode(202)
-  /** Accepts a metric entry and publishes it to RabbitMQ for ingestion. */
-  async ingestMetric(
-    @Body() dto: IngestMetricDto,
-    @Req() req: Request & { projectId?: string },
-  ) {
-    const projectId = req.projectId;
-
-    await this.checkRateLimit(`rate:ingest:metrics:${projectId}`);
-
-    await this.amqpConnection.publish(
-      EXCHANGES.TELEMETRY,
-      ROUTING_KEYS.METRIC_RAW,
-      {
-        monitorId: dto.monitorId,
-        projectId,
-        status: dto.status,
-        statusCode: dto.statusCode ?? 0,
-        latencyMs: dto.latencyMs,
-        errorCode: dto.errorCode ?? null,
-        timestamp: new Date(),
-      },
-    );
-
-    return { accepted: true };
+  /** Records deployed commits for correlation (for CI outside GitHub). Duplicates are ignored. */
+  @Post('commits')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async ingestCommits(
+    @Req() req: RequestWithProject,
+    @Body() dto: IngestCommitsDto,
+  ): Promise<{ stored: number }> {
+    const project = this.projectOf(req);
+    await this.limiter.consume(`ingest:commits:${project.id}`, 60, 60);
+    const rows = dto.commits.map((c) => {
+      const files = (c.files ?? []).map((f) => ({
+        filename: f.filename,
+        status: f.status,
+        additions: f.additions,
+        deletions: f.deletions,
+        patch: f.patch ? f.patch.slice(0, 4000) : null,
+      }));
+      return {
+        projectId: project.id,
+        sha: c.sha.toLowerCase(),
+        message: c.message,
+        author: c.author,
+        authorAvatarUrl: null,
+        url: c.url ?? null,
+        branch: c.branch ?? null,
+        committedAt: new Date(c.committedAt),
+        files,
+        additions: files.reduce((sum, f) => sum + f.additions, 0),
+        deletions: files.reduce((sum, f) => sum + f.deletions, 0),
+        source: 'api' as const,
+      };
+    });
+    const result = await this.commits
+      .createQueryBuilder()
+      .insert()
+      .values(rows)
+      .orIgnore()
+      .returning(['id'])
+      .execute();
+    return { stored: result.identifiers.filter(Boolean).length };
   }
 
-  /** Checks the request rate limit for the given key and throws if exceeded. */
-  private async checkRateLimit(key: string): Promise<void> {
-    const count = await this.cacheService.incr(key, this.RATE_LIMIT_WINDOW);
-
-    if (count > this.RATE_LIMIT_MAX) {
-      throw new HttpException(
-        `Rate limit exceeded. Max ${this.RATE_LIMIT_MAX} requests per ${this.RATE_LIMIT_WINDOW} seconds.`,
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
+  private projectOf(req: RequestWithProject): ApiKeyProject {
+    if (!req.project) throw new Error('ApiKeyGuard did not attach a project');
+    return req.project;
   }
 }
