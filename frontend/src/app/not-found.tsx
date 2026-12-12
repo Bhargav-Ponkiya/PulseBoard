@@ -1,19 +1,18 @@
-import Link from 'next/link';
+import { ButtonLink } from '@/components/ui';
+import { MinimalLayout } from '@/components/minimal-layout';
 
 export default function NotFound() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 text-center">
-      <h1 className="text-6xl font-bold text-primary">404</h1>
-      <h2 className="mt-4 text-2xl font-semibold">Page Not Found</h2>
-      <p className="mt-2 text-muted-foreground">
-        The page you are looking for does not exist or has been moved.
-      </p>
-      <Link
-        href="/dashboard"
-        className="mt-6 inline-flex h-10 items-center justify-center rounded-md bg-primary px-6 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-      >
-        Go to Dashboard
-      </Link>
-    </div>
+    <MinimalLayout>
+      <p className="eyebrow">404</p>
+      <h1 className="mt-2 font-display text-2xl font-semibold tracking-tight">This page does not exist</h1>
+      <p className="mt-2 text-sm text-ink-2">The link may be old, or the incident may belong to another project.</p>
+      <div className="mt-6 flex gap-2">
+        <ButtonLink href="/" variant="primary">
+          Go home
+        </ButtonLink>
+        <ButtonLink href="/app">Dashboard</ButtonLink>
+      </div>
+    </MinimalLayout>
   );
 }

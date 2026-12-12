@@ -1,161 +1,146 @@
-import { useAuthStore } from '@/store/auth.store';
-import { API_BASE_URL as BASE_URL } from './config';
-const REQUEST_TIMEOUT_MS = 60000;
+'use client';
 
-interface ApiSuccessResponse<T> {
-  success: true;
-  data: T;
-  timestamp: string;
-}
+import { useSession } from './session';
+import type { AuthResult, DemoSession } from './types';
 
-interface ApiErrorDetail {
-  code: string;
-  message: string;
-  details?: unknown;
-}
+/** Same-origin prefix; Next rewrites /api/* to the gateway. */
+export const API_PREFIX = '/api';
+/** Direct gateway URL, used only for the live stream (proxies may buffer SSE). */
+export const STREAM_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3005').replace(/\/$/, '');
 
-interface ApiErrorResponse {
-  success: false;
-  error: ApiErrorDetail;
-  timestamp: string;
-}
-
-type ApiResponse<T> = ApiSuccessResponse<T> | ApiErrorResponse;
+const DEFAULT_TIMEOUT_MS = 20_000;
+const DEMO_FLAG = 'pb_demo';
 
 export class ApiError extends Error {
   constructor(
-    public status: number,
-    public code: string,
+    public readonly status: number,
+    public readonly code: string,
     message: string,
-    public details?: unknown,
+    public readonly retryAfterSeconds: number | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
   }
 }
 
-let refreshPromise: Promise<{ accessToken: string; user?: { id: string; email: string; name: string } }> | null = null;
-
-async function doRefresh(): Promise<{ accessToken: string; user?: { id: string; email: string; name: string } }> {
-  if (!refreshPromise) {
-    refreshPromise = fetch(`${BASE_URL}/auth/refresh`, {
-      method: 'POST',
-      credentials: 'include',
-    }).then(async (refreshRes) => {
-      if (!refreshRes.ok) {
-        refreshPromise = null;
-        throw new ApiError(401, 'SESSION_EXPIRED', 'Session expired. Please log in again.');
-      }
-      const body = await refreshRes.json() as ApiResponse<{ accessToken: string; user?: { id: string; email: string; name: string } }>;
-      if (!body.success) {
-        refreshPromise = null;
-        throw new ApiError(401, body.error.code, body.error.message);
-      }
-      return body.data;
-    }).finally(() => {
-      refreshPromise = null;
-    });
-  }
-  return refreshPromise;
+interface Envelope<T> {
+  success: boolean;
+  data?: T;
+  error?: { code: string; message: string | string[] };
 }
 
-async function parseResponse<T>(res: Response): Promise<T> {
-  if (res.status === 204) {
-    return undefined as unknown as T;
-  }
-
-  let body: ApiResponse<T>;
-
+async function parse<T>(res: Response): Promise<T> {
+  if (res.status === 204) return undefined as T;
+  let body: Envelope<T> | null = null;
   try {
-    body = (await res.json()) as ApiResponse<T>;
+    body = (await res.json()) as Envelope<T>;
   } catch {
-    throw new ApiError(res.status, 'PARSE_ERROR', 'Invalid JSON response');
+    body = null;
   }
-
-  if (!body.success) {
-    throw new ApiError(
-      res.status,
-      body.error.code,
-      body.error.message,
-      body.error.details,
-    );
+  if (!res.ok || !body?.success) {
+    const raw = body?.error?.message;
+    const message = Array.isArray(raw) ? raw.join('. ') : raw ?? (res.status >= 500 ? 'The service is not responding. Try again in a moment.' : `Request failed (${res.status})`);
+    const retry = Number(res.headers.get('retry-after'));
+    throw new ApiError(res.status, body?.error?.code ?? `HTTP_${res.status}`, message, Number.isFinite(retry) && retry > 0 ? retry : null);
   }
-
-  return body.data;
+  return body.data as T;
 }
 
-export async function apiCall<T>(
-  path: string,
-  options?: RequestInit,
-): Promise<T> {
-  const { accessToken, clearAuth } = useAuthStore.getState();
+let refreshing: Promise<boolean> | null = null;
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(options?.headers as Record<string, string>),
-  };
-
-  if (accessToken) {
-    headers['Authorization'] = `Bearer ${accessToken}`;
-  }
-
-  const useTimeout = !options?.signal;
-  const abortController = useTimeout ? new AbortController() : null;
-  const timeoutId = useTimeout ? setTimeout(() => abortController!.abort(), REQUEST_TIMEOUT_MS) : null;
-
-  let res: Response;
-  try {
-    res = await fetch(`${BASE_URL}${path}`, {
-      ...options,
-      headers,
-      credentials: 'include',
-      signal: options?.signal ?? abortController!.signal,
-    });
-  } catch (err) {
-    if (timeoutId) clearTimeout(timeoutId);
-    
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      // If we used our internal timeout and that's what triggered the abort
-      if (useTimeout && abortController?.signal.aborted) {
-        throw new ApiError(408, 'REQUEST_TIMEOUT', 'Request timed out. Please try again.');
+/** Exchanges the refresh cookie (or re-opens a demo session) for a new access token. */
+export async function refreshSession(): Promise<boolean> {
+  if (!refreshing) {
+    refreshing = (async () => {
+      try {
+        if (typeof window !== 'undefined' && sessionStorage.getItem(DEMO_FLAG)) {
+          const demo = await startDemoSession();
+          return Boolean(demo);
+        }
+        const res = await fetch(`${API_PREFIX}/auth/refresh`, { method: 'POST', credentials: 'include' });
+        const data = await parse<AuthResult>(res);
+        useSession.getState().set(data.user, data.accessToken);
+        return true;
+      } catch {
+        useSession.getState().clear();
+        return false;
+      } finally {
+        refreshing = null;
       }
-      // If it was an external abort (manual cancellation), rethrow as DOMException
-      throw err;
-    }
-    throw err;
+    })();
   }
+  return refreshing;
+}
 
-  if (timeoutId) clearTimeout(timeoutId);
+export interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  timeoutMs?: number;
+  auth?: boolean;
+  signal?: AbortSignal;
+}
 
-  if (res.status === 401) {
+/** Calls the API. Retries once after refreshing the session on 401. */
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, timeoutMs = DEFAULT_TIMEOUT_MS, auth = true } = options;
+  const send = async (): Promise<Response> => {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const token = useSession.getState().accessToken;
+    if (auth && token) headers.Authorization = `Bearer ${token}`;
+    const signals = [AbortSignal.timeout(timeoutMs), ...(options.signal ? [options.signal] : [])];
     try {
-      const refreshData = await doRefresh();
-
-      const existingUser = useAuthStore.getState().user;
-      const userToSet = refreshData.user ?? existingUser;
-      if (!userToSet) {
-        clearAuth();
-        throw new ApiError(401, 'SESSION_EXPIRED', 'Session expired. Please log in again.');
-      }
-      useAuthStore.getState().setAuth(userToSet, refreshData.accessToken);
-
-      headers['Authorization'] = `Bearer ${refreshData.accessToken}`;
-
-      const retryAc = new AbortController();
-      const retryRes = await fetch(`${BASE_URL}${path}`, {
-        method: options?.method ?? 'GET',
+      return await fetch(`${API_PREFIX}${path}`, {
+        method,
         headers,
         credentials: 'include',
-        body: options?.body,
-        signal: retryAc.signal,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0],
       });
-
-      return parseResponse<T>(retryRes);
-    } catch {
-      clearAuth();
-      throw new ApiError(401, 'SESSION_EXPIRED', 'Session expired. Please log in again.');
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        throw new ApiError(0, 'TIMEOUT', 'The request took too long. The services may still be waking up.');
+      }
+      throw new ApiError(0, 'NETWORK', 'Could not reach PulseBoard. Check your connection and try again.');
     }
-  }
+  };
 
-  return parseResponse<T>(res);
+  let res = await send();
+  if (res.status === 401 && auth && path !== '/auth/refresh') {
+    if (await refreshSession()) res = await send();
+  }
+  return parse<T>(res);
+}
+
+/** Opens a read-only demo session (no account needed). */
+export async function startDemoSession(): Promise<DemoSession> {
+  const res = await fetch(`${API_PREFIX}/demo/session`, { method: 'POST', credentials: 'include' });
+  const data = await parse<DemoSession>(res);
+  sessionStorage.setItem(DEMO_FLAG, data.projectId);
+  useSession.getState().set(data.user, data.accessToken);
+  return data;
+}
+
+/** Signs in with email and password. */
+export async function login(email: string, password: string): Promise<AuthResult> {
+  sessionStorage.removeItem(DEMO_FLAG);
+  const data = await api<AuthResult>('/auth/login', { method: 'POST', body: { email, password }, auth: false });
+  useSession.getState().set(data.user, data.accessToken);
+  return data;
+}
+
+/** Creates an account and signs in. */
+export async function register(name: string, email: string, password: string): Promise<AuthResult> {
+  sessionStorage.removeItem(DEMO_FLAG);
+  const data = await api<AuthResult>('/auth/register', { method: 'POST', body: { name, email, password }, auth: false });
+  useSession.getState().set(data.user, data.accessToken);
+  return data;
+}
+
+/** Ends the session (also leaves the demo). */
+export async function logout(): Promise<void> {
+  const wasDemo = Boolean(sessionStorage.getItem(DEMO_FLAG));
+  sessionStorage.removeItem(DEMO_FLAG);
+  if (!wasDemo) await api<void>('/auth/logout', { method: 'POST' }).catch(() => undefined);
+  useSession.getState().clear();
 }
