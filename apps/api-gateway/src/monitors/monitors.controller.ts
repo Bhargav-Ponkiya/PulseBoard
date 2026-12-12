@@ -1,84 +1,72 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Patch,
-  Delete,
-  Param,
   Body,
-  UseGuards,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
 } from '@nestjs/common';
-import { JwtGuard, CurrentUser } from '@app/common';
-import { MonitorsService } from './monitors.service';
-import { CreateMonitorDto } from './dto/create-monitor.dto';
-import { UpdateMonitorDto } from './dto/update-monitor.dto';
+import { AuthUser, CurrentUser } from '@app/common';
+import { CreateMonitorDto, UpdateMonitorDto } from './monitor.dto';
+import { MonitorsService, MonitorView } from './monitors.service';
 
-@UseGuards(JwtGuard)
 @Controller('projects/:projectId/monitors')
 export class MonitorsController {
-  constructor(private readonly monitorsService: MonitorsService) {}
+  constructor(private readonly monitors: MonitorsService) {}
 
+  /** Lists monitors with 24h stats. */
   @Get()
-  findAll(
-    @CurrentUser() user: { id: string },
-    @Param('projectId') projectId: string,
-  ) {
-    return this.monitorsService.findAll(projectId, user.id);
+  list(
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+  ): Promise<MonitorView[]> {
+    return this.monitors.list(user, projectId);
   }
 
+  /** Creates a monitor. */
   @Post()
   create(
-    @CurrentUser() user: { id: string },
-    @Param('projectId') projectId: string,
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
     @Body() dto: CreateMonitorDto,
-  ) {
-    return this.monitorsService.create(user.id, projectId, dto);
+  ): Promise<MonitorView> {
+    return this.monitors.create(user, projectId, dto);
   }
 
-  @Get(':id')
-  findOne(
-    @CurrentUser() user: { id: string },
-    @Param('projectId') projectId: string,
-    @Param('id') id: string,
-  ) {
-    return this.monitorsService.findOne(projectId, id, user.id);
-  }
-
-  @Patch(':id')
+  /** Updates a monitor. */
+  @Patch(':monitorId')
   update(
-    @CurrentUser() user: { id: string },
-    @Param('projectId') projectId: string,
-    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('monitorId', ParseUUIDPipe) monitorId: string,
     @Body() dto: UpdateMonitorDto,
-  ) {
-    return this.monitorsService.update(user.id, projectId, id, dto);
+  ): Promise<MonitorView> {
+    return this.monitors.update(user, projectId, monitorId, dto);
   }
 
-  @Delete(':id')
-  async delete(
-    @CurrentUser() user: { id: string },
-    @Param('projectId') projectId: string,
-    @Param('id') id: string,
-  ) {
-    await this.monitorsService.delete(user.id, projectId, id);
-    return { success: true };
+  /** Deletes a monitor. */
+  @Delete(':monitorId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('monitorId', ParseUUIDPipe) monitorId: string,
+  ): Promise<void> {
+    return this.monitors.remove(user, projectId, monitorId);
   }
 
-  @Post(':id/toggle')
-  toggle(
-    @CurrentUser() user: { id: string },
-    @Param('projectId') projectId: string,
-    @Param('id') id: string,
-  ) {
-    return this.monitorsService.toggle(user.id, projectId, id);
-  }
-
-  @Post(':id/check')
-  triggerCheck(
-    @CurrentUser() user: { id: string },
-    @Param('projectId') projectId: string,
-    @Param('id') id: string,
-  ) {
-    return this.monitorsService.triggerCheck(user.id, projectId, id);
+  /** Runs a check now. */
+  @Post(':monitorId/check')
+  @HttpCode(HttpStatus.ACCEPTED)
+  checkNow(
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+    @Param('monitorId', ParseUUIDPipe) monitorId: string,
+  ): Promise<{ queued: true }> {
+    return this.monitors.checkNow(user, projectId, monitorId);
   }
 }

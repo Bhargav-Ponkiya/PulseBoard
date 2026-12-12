@@ -1,73 +1,86 @@
 import {
-  Controller,
-  Get,
-  Post,
-  Patch,
-  Delete,
-  Param,
   Body,
-  UseGuards,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
   ParseUUIDPipe,
+  Patch,
+  Post,
 } from '@nestjs/common';
-import { JwtGuard, CurrentUser } from '@app/common';
-import { ProjectsService } from './projects.service';
-import { CreateProjectDto } from './dto/create-project.dto';
-import { UpdateProjectDto } from './dto/update-project.dto';
+import { AuthUser, CurrentUser } from '@app/common';
+import { CreateProjectDto, UpdateProjectDto } from './dto/project.dto';
+import {
+  ProjectsService,
+  ProjectView,
+  RevealedSecret,
+} from './projects.service';
 
-@UseGuards(JwtGuard)
 @Controller('projects')
 export class ProjectsController {
-  constructor(private readonly projectsService: ProjectsService) {}
+  constructor(private readonly projects: ProjectsService) {}
 
+  /** Lists the user's projects. */
   @Get()
-  findAll(@CurrentUser() user: { id: string }) {
-    return this.projectsService.findAll(user.id);
+  list(@CurrentUser() user: AuthUser): Promise<ProjectView[]> {
+    return this.projects.list(user);
   }
 
+  /** Creates a project; the response includes the API key once. */
   @Post()
-  create(@CurrentUser() user: { id: string }, @Body() dto: CreateProjectDto) {
-    return this.projectsService.create(user.id, dto);
+  create(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateProjectDto,
+  ): Promise<{ project: ProjectView; apiKey: RevealedSecret }> {
+    return this.projects.create(user, dto);
   }
 
-  @Get(':id')
-  findOne(
-    @CurrentUser() user: { id: string },
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    return this.projectsService.findOne(user.id, id);
+  /** One project. */
+  @Get(':projectId')
+  get(
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+  ): Promise<ProjectView> {
+    return this.projects.get(user, projectId);
   }
 
-  @Post(':id/reveal-key')
-  revealKey(
-    @CurrentUser() user: { id: string },
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    return this.projectsService.revealApiKey(user.id, id);
-  }
-
-  @Patch(':id')
+  /** Updates a project. */
+  @Patch(':projectId')
   update(
-    @CurrentUser() user: { id: string },
-    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
     @Body() dto: UpdateProjectDto,
-  ) {
-    return this.projectsService.update(user.id, id, dto);
+  ): Promise<ProjectView> {
+    return this.projects.update(user, projectId, dto);
   }
 
-  @Delete(':id')
-  async delete(
-    @CurrentUser() user: { id: string },
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    await this.projectsService.delete(user.id, id);
-    return { success: true };
+  /** Deletes a project. */
+  @Delete(':projectId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+  ): Promise<void> {
+    return this.projects.remove(user, projectId);
   }
 
-  @Post(':id/regenerate-key')
-  regenerateKey(
-    @CurrentUser() user: { id: string },
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    return this.projectsService.regenerateApiKey(user.id, id);
+  /** Rotates the ingest API key. */
+  @Post(':projectId/api-key')
+  rotateKey(
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+  ): Promise<RevealedSecret> {
+    return this.projects.rotateApiKey(user, projectId);
+  }
+
+  /** Creates the GitHub webhook secret. */
+  @Post(':projectId/github-webhook')
+  webhook(
+    @CurrentUser() user: AuthUser,
+    @Param('projectId', ParseUUIDPipe) projectId: string,
+  ): Promise<{ url: string; secret: RevealedSecret }> {
+    return this.projects.createWebhookSecret(user, projectId);
   }
 }

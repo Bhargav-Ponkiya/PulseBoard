@@ -1,181 +1,255 @@
 import {
   ConflictException,
+  Inject,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
+import { randomUUID } from 'crypto';
+import Redis from 'ioredis';
+import { Repository } from 'typeorm';
+import { REDIS_CLIENT } from '@app/common';
 import { User } from '@app/database';
-import { RegisterDto } from './dto/register.dto';
-import { LoginDto } from './dto/login.dto';
-import { AuthResponseDto } from './dto/auth-response.dto';
+import {
+  ChangePasswordDto,
+  LoginDto,
+  RegisterDto,
+  UpdateProfileDto,
+} from './dto/auth.dto';
+import {
+  AccessTokenPayload,
+  AuthResult,
+  RefreshTokenPayload,
+  SessionTokens,
+} from './token.types';
 
+const BCRYPT_ROUNDS = 12;
+const DEMO_ACCESS_SECONDS = 2 * 60 * 60;
+// Compared against when the email does not exist, so response time does not reveal accounts.
+const DUMMY_HASH = bcrypt.hashSync(
+  'pulseboard-timing-equaliser',
+  BCRYPT_ROUNDS,
+);
+
+/** Parses "15m", "7d", "3600" into seconds. */
+export function durationToSeconds(value: string): number {
+  const match = /^(\d+)\s*([smhd]?)$/.exec(value.trim());
+  if (!match) throw new Error(`Invalid duration "${value}"`);
+  const n = Number(match[1]);
+  const unit = match[2] || 's';
+  return n * { s: 1, m: 60, h: 3600, d: 86400 }[unit as 's' | 'm' | 'h' | 'd'];
+}
+
+const sessionKey = (userId: string, jti: string): string =>
+  `session:${userId}:${jti}`;
+
+/**
+ * Accounts and sessions. Access tokens are short-lived and stateless; refresh
+ * tokens are rotated on every use and tracked per session in Redis (one key
+ * per device), so logging out on one device does not affect the others and a
+ * reused refresh token is rejected.
+ */
 @Injectable()
 export class AuthService {
   constructor(
-    @InjectRepository(User)
-    private readonly userRepository: Repository<User>,
-    private readonly jwtService: JwtService,
-    private readonly configService: ConfigService,
+    @InjectRepository(User) private readonly users: Repository<User>,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
-  /** Register a new user account and return auth tokens */
-  async register(dto: RegisterDto): Promise<AuthResponseDto> {
-    const existing = await this.userRepository.findOne({
-      where: { email: dto.email },
-    });
-
-    if (existing) {
-      throw new ConflictException('Email already registered');
+  /** Creates an account and starts a session. */
+  async register(dto: RegisterDto): Promise<SessionTokens> {
+    if (await this.users.exists({ where: { email: dto.email } })) {
+      throw new ConflictException('An account with this email already exists');
     }
-
-    const passwordHash = await bcrypt.hash(dto.password, 12);
-    const user = this.userRepository.create({
+    const user = this.users.create({
       email: dto.email,
-      passwordHash,
       name: dto.name,
+      passwordHash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
+      isDemo: false,
     });
-
     try {
-      await this.userRepository.save(user);
+      await this.users.save(user);
     } catch {
-      throw new ConflictException('Email already registered');
+      throw new ConflictException('An account with this email already exists');
     }
-
-    const tokens = await this.generateTokenPair(user);
-    const refreshHash = await bcrypt.hash(tokens.refreshToken, 12);
-    await this.userRepository.update(user.id, { refreshTokenHash: refreshHash });
-
-    return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        createdAt: user.createdAt?.toISOString(),
-      },
-    };
+    return this.startSession(user, false);
   }
 
-  /** Authenticate a user with email and password */
-  async login(dto: LoginDto): Promise<AuthResponseDto> {
-    const user = await this.userRepository.findOne({
+  /** Verifies credentials and starts a session. */
+  async login(dto: LoginDto): Promise<SessionTokens> {
+    const user = await this.users.findOne({
       where: { email: dto.email },
-      select: ['id', 'email', 'name', 'passwordHash', 'refreshTokenHash', 'isActive', 'createdAt'],
-    });
-
-    if (!user) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    const isPasswordValid = await bcrypt.compare(
-      dto.password,
-      user.passwordHash ?? '',
-    );
-
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    if (!user.isActive) {
-      throw new UnauthorizedException('Account is deactivated. Contact support.');
-    }
-
-    const tokens = await this.generateTokenPair(user, dto.rememberMe ?? false);
-
-    const refreshHash = await bcrypt.hash(tokens.refreshToken, 12);
-    await this.userRepository.update(user.id, { refreshTokenHash: refreshHash });
-
-    return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        createdAt: user.createdAt?.toISOString(),
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        passwordHash: true,
+        isActive: true,
+        isDemo: true,
+        createdAt: true,
       },
-    };
+    });
+    const valid = await bcrypt.compare(
+      dto.password,
+      user?.passwordHash ?? DUMMY_HASH,
+    );
+    if (!user || !valid || user.isDemo)
+      throw new UnauthorizedException('Incorrect email or password');
+    if (!user.isActive)
+      throw new UnauthorizedException('This account is deactivated');
+    return this.startSession(user, dto.rememberMe ?? false);
   }
 
-  /** Validate and rotate a refresh token, returning a new token pair */
-  async refreshToken(token: string): Promise<AuthResponseDto> {
-    let payload: { sub: string };
-
+  /** Rotates a refresh token: the old one stops working, a new pair is issued. */
+  async refresh(refreshToken: string): Promise<SessionTokens> {
+    let payload: RefreshTokenPayload;
     try {
-      payload = await this.jwtService.verifyAsync<{ sub: string }>(token, {
-        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+      payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
+        secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
+        algorithms: ['HS256'],
       });
     } catch {
-      throw new UnauthorizedException('Invalid or expired refresh token');
+      throw new UnauthorizedException(
+        'Your session has expired. Please sign in again.',
+      );
     }
+    const deleted = await this.redis.del(sessionKey(payload.sub, payload.jti));
+    if (deleted === 0)
+      throw new UnauthorizedException(
+        'Your session has expired. Please sign in again.',
+      );
+    const user = await this.users.findOne({ where: { id: payload.sub } });
+    if (!user || !user.isActive)
+      throw new UnauthorizedException('This account is no longer active');
+    return this.startSession(user, false);
+  }
 
-    const user = await this.userRepository.findOne({
-      where: { id: payload.sub },
-      select: ['id', 'email', 'name', 'refreshTokenHash', 'isActive', 'createdAt'],
+  /** Ends the session belonging to this refresh token (other devices stay signed in). */
+  async logout(refreshToken: string | undefined): Promise<void> {
+    if (!refreshToken) return;
+    const decoded = this.jwt.decode<RefreshTokenPayload | null>(refreshToken);
+    if (decoded?.sub && decoded.jti)
+      await this.redis.del(sessionKey(decoded.sub, decoded.jti));
+  }
+
+  /** Issues a 2-hour, read-only access token for the shared demo account (no refresh token). */
+  async demoSession(user: User): Promise<AuthResult> {
+    return this.signAccess(user, DEMO_ACCESS_SECONDS);
+  }
+
+  /** Returns the current user's profile. */
+  async me(userId: string): Promise<AuthResult['user']> {
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException();
+    return this.toUser(user);
+  }
+
+  /** Updates the display name. */
+  async updateProfile(
+    userId: string,
+    dto: UpdateProfileDto,
+  ): Promise<AuthResult['user']> {
+    await this.users.update({ id: userId }, { name: dto.name });
+    return this.me(userId);
+  }
+
+  /** Changes the password after verifying the current one, and signs out other sessions. */
+  async changePassword(userId: string, dto: ChangePasswordDto): Promise<void> {
+    const user = await this.users.findOne({
+      where: { id: userId },
+      select: { id: true, passwordHash: true },
     });
-
-    if (!user || !user.refreshTokenHash) {
-      throw new UnauthorizedException('Invalid refresh token');
+    if (
+      !user ||
+      !(await bcrypt.compare(
+        dto.currentPassword,
+        user.passwordHash ?? DUMMY_HASH,
+      ))
+    ) {
+      throw new UnauthorizedException('Current password is incorrect');
     }
+    await this.users.update(
+      { id: userId },
+      { passwordHash: await bcrypt.hash(dto.newPassword, BCRYPT_ROUNDS) },
+    );
+    const keys = await this.scanKeys(`session:${userId}:*`);
+    if (keys.length > 0) await this.redis.del(...keys);
+  }
 
-    const isTokenValid = await bcrypt.compare(token, user.refreshTokenHash);
-
-    if (!isTokenValid) {
-      throw new UnauthorizedException('Invalid refresh token');
-    }
-
-    if (!user.isActive) {
-      throw new UnauthorizedException('Account is deactivated');
-    }
-
-    const tokens = await this.generateTokenPair(user);
-    const refreshHash = await bcrypt.hash(tokens.refreshToken, 12);
-    await this.userRepository.update(user.id, { refreshTokenHash: refreshHash });
-
-    return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        createdAt: user.createdAt?.toISOString(),
+  private async startSession(
+    user: User,
+    rememberMe: boolean,
+  ): Promise<SessionTokens> {
+    const access = await this.signAccess(
+      user,
+      durationToSeconds(this.config.get<string>('JWT_ACCESS_EXPIRY') ?? '15m'),
+    );
+    const refreshSeconds = rememberMe
+      ? 30 * 86400
+      : durationToSeconds(
+          this.config.get<string>('JWT_REFRESH_EXPIRY') ?? '7d',
+        );
+    const jti = randomUUID();
+    const refreshToken = await this.jwt.signAsync(
+      { sub: user.id, jti } satisfies RefreshTokenPayload,
+      {
+        secret: this.config.getOrThrow<string>('JWT_REFRESH_SECRET'),
+        expiresIn: refreshSeconds,
+        algorithm: 'HS256',
       },
+    );
+    await this.redis.set(sessionKey(user.id, jti), '1', 'EX', refreshSeconds);
+    return { ...access, refreshToken, refreshMaxAgeMs: refreshSeconds * 1000 };
+  }
+
+  private async signAccess(user: User, seconds: number): Promise<AuthResult> {
+    const payload: AccessTokenPayload = {
+      sub: user.id,
+      email: user.email,
+      name: user.name,
+      demo: user.isDemo,
+    };
+    const accessToken = await this.jwt.signAsync(payload, {
+      secret: this.config.getOrThrow<string>('JWT_SECRET'),
+      expiresIn: seconds,
+      algorithm: 'HS256',
+    });
+    return {
+      accessToken,
+      accessTokenExpiresIn: seconds,
+      user: this.toUser(user),
     };
   }
 
-  /** Invalidate all refresh tokens for a user */
-  async logout(userId: string): Promise<void> {
-    await this.userRepository.update(userId, { refreshTokenHash: null });
+  private toUser(user: User): AuthResult['user'] {
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      isDemo: user.isDemo,
+      createdAt: user.createdAt.toISOString(),
+    };
   }
 
-  /** Generate an access and refresh token pair for the given user */
-  private async generateTokenPair(
-    user: User,
-    rememberMe = false,
-  ): Promise<{ accessToken: string; refreshToken: string }> {
-    const payload = { sub: user.id, email: user.email };
-
-    const accessTokenExpiry = this.configService.get<string>('JWT_ACCESS_EXPIRY') ?? '15m';
-    const accessToken = this.jwtService.sign(payload, {
-      secret: this.configService.getOrThrow<string>('JWT_SECRET'),
-      expiresIn: accessTokenExpiry as `${number}${'s' | 'm' | 'h' | 'd'}`,
-    });
-
-    const refreshExpiry = rememberMe
-      ? (this.configService.get<string>('JWT_REFRESH_EXPIRY_REMEMBER') ?? '30d')
-      : (this.configService.get<string>('JWT_REFRESH_EXPIRY') ?? '7d');
-
-    const refreshToken = this.jwtService.sign(payload, {
-      secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
-      expiresIn: refreshExpiry as `${number}${'s' | 'm' | 'h' | 'd'}`,
-    });
-
-    return { accessToken, refreshToken };
+  private async scanKeys(pattern: string): Promise<string[]> {
+    const keys: string[] = [];
+    let cursor = '0';
+    do {
+      const [next, batch] = await this.redis.scan(
+        cursor,
+        'MATCH',
+        pattern,
+        'COUNT',
+        100,
+      );
+      cursor = next;
+      keys.push(...batch);
+    } while (cursor !== '0');
+    return keys;
   }
 }

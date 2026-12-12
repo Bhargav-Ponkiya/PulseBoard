@@ -1,90 +1,126 @@
-import { Module, ValidationPipe, NestModule, MiddlewareConsumer } from '@nestjs/common';
-import { APP_GUARD, APP_PIPE, APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
-import { ConfigModule, ConfigService } from '@nestjs/config';
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtModule } from '@nestjs/jwt';
+import { MongooseModule } from '@nestjs/mongoose';
+import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import Redis from 'ioredis';
-import { DatabaseModule, Project } from '@app/database';
+import { AiModule } from '@app/ai';
+import {
+  AlertGate,
+  CryptoService,
+  HealthModule,
+  JwtGuard,
+  LivePublisher,
+  RateLimiter,
+  RateLimitGuard,
+  RedisModule,
+} from '@app/common';
+import { gatewayEnv, validateEnv } from '@app/config';
+import {
+  AlertChannel,
+  Commit,
+  DatabaseModule,
+  ErrorSignature,
+  ErrorSignatureSchema,
+  Incident,
+  IncidentEvent,
+  Log,
+  LogSchema,
+  Metric,
+  MetricSchema,
+  Monitor,
+  Project,
+  User,
+} from '@app/database';
 import { LoggerModule } from '@app/logger';
 import { RabbitMQModule } from '@app/rabbitmq';
-import {
-  JwtGuard,
-  HttpExceptionFilter,
-  ResponseInterceptor,
-} from '@app/common';
-import { RequestIdMiddleware } from './common/request-id.middleware';
 import { AuthModule } from './auth/auth.module';
-import { ProjectsModule } from './projects/projects.module';
-import { MonitorsModule } from './monitors/monitors.module';
-import { InternalModule } from './internal/internal.module';
-import { HealthController } from './health/health.controller';
-import { MetricsModule } from './metrics/metrics.module';
-import { LogsModule } from './logs/logs.module';
-import { SseModule } from './sse/sse.module';
-import { IncidentsModule } from './incidents/incidents.module';
-import { AlertChannelsModule } from './alert-channels/alert-channels.module';
-import { GithubModule } from './github/github.module';
-import { UsersModule } from './users/users.module';
-import { AiModule } from './ai/ai.module';
-import { ScheduleModule } from '@nestjs/schedule';
-import { KeepAliveService } from './keep-alive/keep-alive.service';
+import { ChannelsController, ChannelsService } from './channels/channels';
+import { DemoController } from './demo/demo.controller';
+import { DemoScheduler } from './demo/demo.scheduler';
+import { DemoService } from './demo/demo.service';
+import { IncidentsController, IncidentsService } from './incidents/incidents';
+import { IngestProxyController } from './ingest-proxy/ingest-proxy.controller';
+import { InternalController } from './internal/internal';
+import { LiveController, LiveHub } from './live/live';
+import { LogsController, LogsService } from './logs/logs';
+import { MonitorsController } from './monitors/monitors.controller';
+import { MonitorsService } from './monitors/monitors.service';
+import { OverviewController, OverviewService } from './overview/overview';
+import { ProjectAccessService } from './projects/project-access.service';
+import { ProjectsController } from './projects/projects.controller';
+import { ProjectsService } from './projects/projects.service';
+import { GatewayHealthChecks, StatusController } from './status/status';
+import {
+  GithubWebhookController,
+  GithubWebhookService,
+} from './webhooks/github-webhook';
 
 @Module({
-  controllers: [HealthController],
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      cache: true,
+      validate: validateEnv(gatewayEnv, 'api-gateway'),
     }),
-    DatabaseModule,
-    TypeOrmModule.forFeature([Project]),
     LoggerModule,
-    RabbitMQModule,
-    AuthModule,
-    ProjectsModule,
-    MonitorsModule,
-    InternalModule,
-    MetricsModule,
-    LogsModule,
-    SseModule,
-    IncidentsModule,
-    AlertChannelsModule,
-    GithubModule,
-    UsersModule,
+    RedisModule,
+    DatabaseModule,
+    TypeOrmModule.forFeature([
+      User,
+      Project,
+      Monitor,
+      Incident,
+      IncidentEvent,
+      Commit,
+      AlertChannel,
+    ]),
+    MongooseModule.forFeature([
+      { name: Log.name, schema: LogSchema },
+      { name: Metric.name, schema: MetricSchema },
+      { name: ErrorSignature.name, schema: ErrorSignatureSchema },
+    ]),
+    RabbitMQModule.forService('api-gateway'),
     AiModule,
+    JwtModule.register({}),
     ScheduleModule.forRoot(),
+    HealthModule.forService('api-gateway'),
+    AuthModule,
+  ],
+  controllers: [
+    ProjectsController,
+    MonitorsController,
+    ChannelsController,
+    IncidentsController,
+    LogsController,
+    OverviewController,
+    LiveController,
+    GithubWebhookController,
+    DemoController,
+    InternalController,
+    StatusController,
+    IngestProxyController,
   ],
   providers: [
-    {
-      provide: APP_GUARD,
-      useClass: JwtGuard,
-    },
-    {
-      provide: APP_PIPE,
-      useFactory: () =>
-        new ValidationPipe({
-          whitelist: true,
-          forbidNonWhitelisted: true,
-          transform: true,
-        }),
-    },
-    {
-      provide: APP_FILTER,
-      useClass: HttpExceptionFilter,
-    },
-    {
-      provide: APP_INTERCEPTOR,
-      useClass: ResponseInterceptor,
-    },
-    {
-      provide: 'REDIS_CLIENT',
-      useFactory: (configService: ConfigService) =>
-        new Redis(configService.getOrThrow<string>('REDIS_URL')),
-      inject: [ConfigService],
-    },
-    KeepAliveService,
+    { provide: APP_GUARD, useClass: JwtGuard },
+    { provide: APP_GUARD, useClass: RateLimitGuard },
+    RateLimiter,
+    CryptoService,
+    AlertGate,
+    LivePublisher,
+    ProjectAccessService,
+    ProjectsService,
+    MonitorsService,
+    ChannelsService,
+    IncidentsService,
+    LogsService,
+    OverviewService,
+    LiveHub,
+    GithubWebhookService,
+    DemoService,
+    DemoScheduler,
+    GatewayHealthChecks,
   ],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(RequestIdMiddleware).forRoutes('*');
-  }
-}
+export class AppModule {}
