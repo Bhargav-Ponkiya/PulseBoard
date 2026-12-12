@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { safeEqual } from '../security/crypto.service';
 
 /**
  * Guard that validates the X-Internal-Secret header for internal service-to-service communication
@@ -13,6 +14,7 @@ import { ConfigService } from '@nestjs/config';
 export class InternalGuard implements CanActivate {
   constructor(private readonly configService: ConfigService) {}
 
+  /** Accepts the request only when X-Internal-Secret matches (constant-time). */
   canActivate(context: ExecutionContext): boolean {
     const request = context
       .switchToHttp()
@@ -26,7 +28,10 @@ export class InternalGuard implements CanActivate {
     const expectedSecret =
       this.configService.getOrThrow<string>('INTERNAL_SECRET');
 
-    if (internalSecret !== expectedSecret) {
+    if (
+      typeof internalSecret !== 'string' ||
+      !safeEqual(internalSecret, expectedSecret)
+    ) {
       throw new UnauthorizedException('Invalid internal secret');
     }
 

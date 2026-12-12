@@ -13,6 +13,7 @@ export interface ApiErrorDetail {
 export interface ApiErrorResponse {
   success: false;
   error: ApiErrorDetail;
+  correlationId?: string;
   timestamp: string;
 }
 

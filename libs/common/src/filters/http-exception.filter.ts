@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { getCorrelationId } from '../correlation/correlation';
 import { ApiErrorResponse } from '../interfaces/api-response.interface';
 
 function getErrorCode(status: number, defaultCode: string): string {
@@ -28,7 +29,8 @@ function getErrorCode(status: number, defaultCode: string): string {
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
 
-  catch(exception: unknown, host: ArgumentsHost) {
+  /** Converts any thrown value into the standard error envelope. */
+  catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
