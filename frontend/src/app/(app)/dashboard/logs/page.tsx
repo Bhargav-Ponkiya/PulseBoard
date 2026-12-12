@@ -31,7 +31,7 @@ interface Log {
   projectId: string;
   level: 'info' | 'warn' | 'error' | 'debug';
   message: string;
-  metadata: Record<string, unknown>;
+  metadata?: Record<string, unknown> | null;
   timestamp: string;
 }
 
@@ -427,13 +427,13 @@ function LogTable({ logs }: { logs: Log[] }) {
                 </td>
                 <td className="px-6 py-3.5 hidden md:table-cell">
                   <div className="flex gap-1 flex-wrap max-w-[180px]">
-                    {Object.entries(log.metadata).slice(0, 3).map(([k, v]) => (
+                    {Object.entries(log.metadata ?? {}).slice(0, 3).map(([k, v]) => (
                       <span key={k} className="px-1.5 py-0.5 rounded bg-muted/30 text-[10px] text-muted-foreground truncate border border-border/20">
                         {k}: {String(v)}
                       </span>
                     ))}
-                    {Object.keys(log.metadata).length > 3 && (
-                      <span className="text-[10px] text-muted-foreground">+{Object.keys(log.metadata).length - 3}</span>
+                    {Object.keys(log.metadata ?? {}).length > 3 && (
+                      <span className="text-[10px] text-muted-foreground">+{Object.keys(log.metadata ?? {}).length - 3}</span>
                     )}
                   </div>
                 </td>

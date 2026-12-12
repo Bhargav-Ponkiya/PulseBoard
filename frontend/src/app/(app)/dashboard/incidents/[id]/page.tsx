@@ -134,6 +134,32 @@ export default function IncidentDetailPage({ params }: { params: { id: string } 
     document.title = incident ? `Incident: ${incident.monitorName} - PulseBoard` : 'Incident Details - PulseBoard';
   }, [incident]);
 
+  const [ongoingDowntime, setOngoingDowntime] = useState<string>('');
+
+  useEffect(() => {
+    if (!incident || incident.status !== 'open') {
+      setOngoingDowntime('');
+      return;
+    }
+
+    const calculateElapsed = () => {
+      const start = new Date(incident.startedAt).getTime();
+      const diffMs = Date.now() - start;
+      if (diffMs < 0) return '0s';
+      const totalSecs = Math.floor(diffMs / 1000);
+      const hrs = Math.floor(totalSecs / 3600);
+      const mins = Math.floor((totalSecs % 3600) / 60);
+      const secs = totalSecs % 60;
+      if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
+      if (mins > 0) return `${mins}m ${secs}s`;
+      return `${secs}s`;
+    };
+
+    setOngoingDowntime(calculateElapsed());
+    const timer = setInterval(() => setOngoingDowntime(calculateElapsed()), 1000);
+    return () => clearInterval(timer);
+  }, [incident]);
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -186,42 +212,6 @@ export default function IncidentDetailPage({ params }: { params: { id: string } 
       </div>
     );
   }
-
-  const [ongoingDowntime, setOngoingDowntime] = useState<string>('');
-
-  useEffect(() => {
-    if (!incident || incident.status !== 'open') {
-      setOngoingDowntime('');
-      return;
-    }
-
-    const calculateElapsed = () => {
-      const start = new Date(incident.startedAt).getTime();
-      const now = Date.now();
-      const diffMs = now - start;
-      if (diffMs < 0) return '0s';
-      const totalSecs = Math.floor(diffMs / 1000);
-      const hrs = Math.floor(totalSecs / 3600);
-      const mins = Math.floor((totalSecs % 3600) / 60);
-      const secs = totalSecs % 60;
-
-      if (hrs > 0) {
-        return `${hrs}h ${mins}m ${secs}s`;
-      }
-      if (mins > 0) {
-        return `${mins}m ${secs}s`;
-      }
-      return `${secs}s`;
-    };
-
-    setOngoingDowntime(calculateElapsed());
-
-    const timer = setInterval(() => {
-      setOngoingDowntime(calculateElapsed());
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [incident]);
 
   if (!incident) {
     return notFound();
