@@ -1,134 +1,187 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnApplicationShutdown,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SchedulerRegistry } from '@nestjs/schedule';
 import axios from 'axios';
-import { MonitorConfig } from './interfaces/monitor-config.interface';
+import { MonitorConfig, monitorConfigSchema } from '@app/contracts';
 import { PollerService } from './poller.service';
 
+interface ActiveMonitorsResponse {
+  success: boolean;
+  data: Array<MonitorConfig & { currentStatus: 'UP' | 'DOWN' | 'PENDING' }>;
+}
+
+/** Full re-sync with the gateway, so a missed config message heals itself. */
+const RESYNC_INTERVAL_MS = 30 * 60 * 1000;
+
 @Injectable()
-export class SchedulerService implements OnModuleInit, OnModuleDestroy {
+export class SchedulerService
+  implements OnApplicationBootstrap, OnApplicationShutdown
+{
   private readonly logger = new Logger(SchedulerService.name);
   private readonly monitors = new Map<string, MonitorConfig>();
-  private retryTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly timers = new Map<string, NodeJS.Timeout>();
+  private readonly inFlight = new Set<string>();
+  private resyncTimer: NodeJS.Timeout | null = null;
+  private synced = false;
+  private stopping = false;
 
   constructor(
-    private readonly configService: ConfigService,
-    private readonly schedulerRegistry: SchedulerRegistry,
-    public readonly pollerService: PollerService,
+    private readonly config: ConfigService,
+    private readonly poller: PollerService,
   ) {}
 
-  /** Loads all active monitors from the API Gateway on startup. */
-  async onModuleInit(): Promise<void> {
-    await this.loadAllMonitors();
+  /** Loads active monitors in the background (boot is not blocked by a sleeping gateway). */
+  onApplicationBootstrap(): void {
+    void this.syncWithRetry();
+    this.resyncTimer = setInterval(() => void this.sync(), RESYNC_INTERVAL_MS);
   }
 
-  /** Fetches active monitors from the API Gateway with retry logic and registers them. */
-  private async loadAllMonitors(): Promise<void> {
-    const apiGatewayUrl =
-      this.configService.getOrThrow<string>('API_GATEWAY_URL');
-    const internalSecret =
-      this.configService.getOrThrow<string>('INTERNAL_SECRET');
-
-    const maxRetries = 10;
-    const retryDelayMs = 3000;
-
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        const response = await axios.get<any>(
-          `${apiGatewayUrl}/internal/monitors/active`,
-          {
-            headers: { 'X-Internal-Secret': internalSecret },
-            timeout: 5000,
-          },
-        );
-
-        const rawData = response.data;
-        const monitors = Array.isArray(rawData) ? rawData : (rawData?.data ?? []);
-
-        for (const monitor of monitors) {
-          this.registerMonitor(monitor);
-        }
-
-        this.logger.log(`Loaded ${monitors.length} monitors, starting polling`);
-        return;
-      } catch (err) {
-        if (attempt < maxRetries) {
-          this.logger.warn(
-            `Failed to load monitors (attempt ${attempt}/${maxRetries}), retrying in ${retryDelayMs}ms...`,
-          );
-          await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
-        } else {
-          this.logger.error(
-            'Failed to load monitors from API Gateway after all retries. Poller will wait for config events.',
-            err instanceof Error ? err.message : err,
-          );
-
-          this.retryTimer = setInterval(() => {
-            this.loadAllMonitors();
-          }, 60000);
-        }
-      }
-    }
+  /** Stops all timers so the process can exit cleanly. */
+  onApplicationShutdown(): void {
+    this.stopping = true;
+    if (this.resyncTimer) clearInterval(this.resyncTimer);
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
   }
 
-  /** Registers a monitor's polling interval in the scheduler. */
-  registerMonitor(monitor: MonitorConfig): void {
-    if (this.monitors.has(monitor.id)) {
-      return;
-    }
+  /** True once the monitor list has been loaded from the gateway at least once. */
+  isSynced(): boolean {
+    return this.synced;
+  }
 
+  /** Number of monitors currently scheduled. */
+  count(): number {
+    return this.monitors.size;
+  }
+
+  /** Adds or updates a monitor; restarts its schedule when the interval or target changed. */
+  upsert(monitor: MonitorConfig): void {
     if (!monitor.isActive) {
-      this.logger.warn(`Monitor ${monitor.id} is inactive, skipping registration`);
+      this.remove(monitor.id);
       return;
     }
-
-    if (this.retryTimer) {
-      clearInterval(this.retryTimer);
-      this.retryTimer = null;
-    }
-
-    void this.pollerService.pingMonitor(monitor).catch((err) =>
-      this.logger.error(`Initial ping failed for monitor ${monitor.id}`, err),
-    );
-
-    const interval = setInterval(() => {
-      this.pollerService.pingMonitor(monitor).catch((err) =>
-        this.logger.error(`Ping failed for monitor ${monitor.id}`, err),
-      );
-    }, monitor.intervalSeconds * 1000);
-
-    this.schedulerRegistry.addInterval(`monitor:${monitor.id}`, interval);
+    const existing = this.monitors.get(monitor.id);
     this.monitors.set(monitor.id, monitor);
-
-    this.logger.log(`Registered monitor ${monitor.id} (${monitor.url})`);
-  }
-
-  /** Removes a monitor's polling interval from the scheduler. */
-  unregisterMonitor(monitorId: string): void {
-    if (!this.monitors.has(monitorId)) {
+    if (
+      existing &&
+      existing.intervalSeconds === monitor.intervalSeconds &&
+      this.timers.has(monitor.id)
+    )
       return;
-    }
+    this.clearTimer(monitor.id);
+    this.schedule(
+      monitor.id,
+      existing ? 0 : this.initialDelay(monitor.intervalSeconds),
+    );
+    this.logger.log(
+      `Scheduled ${monitor.name} every ${monitor.intervalSeconds}s`,
+    );
+  }
 
-    try {
-      this.schedulerRegistry.deleteInterval(`monitor:${monitorId}`);
-    } catch {
-      this.logger.warn(`Interval for monitor ${monitorId} already removed`);
-    }
+  /** Stops checking a monitor. */
+  remove(monitorId: string): void {
+    this.clearTimer(monitorId);
     this.monitors.delete(monitorId);
-
-    this.logger.log(`Unregistered monitor ${monitorId}`);
+    this.poller.forget(monitorId);
   }
 
-  /** Replaces an existing monitor's schedule with updated configuration. */
-  updateMonitor(monitor: MonitorConfig): void {
-    this.unregisterMonitor(monitor.id);
-    this.registerMonitor(monitor);
+  /** Runs a check right away (the "Check now" button), outside the normal schedule. */
+  async checkNow(monitor: MonitorConfig): Promise<void> {
+    this.upsert(monitor);
+    await this.runCheck(monitor.id);
   }
 
-  onModuleDestroy(): void {
-    if (this.retryTimer) {
-      clearInterval(this.retryTimer);
-      this.retryTimer = null;
+  private schedule(monitorId: string, delayMs: number): void {
+    if (this.stopping) return;
+    const timer = setTimeout(() => void this.tick(monitorId), delayMs);
+    timer.unref();
+    this.timers.set(monitorId, timer);
+  }
+
+  private async tick(monitorId: string): Promise<void> {
+    const monitor = this.monitors.get(monitorId);
+    if (!monitor) return;
+    await this.runCheck(monitorId);
+    if (this.monitors.has(monitorId))
+      this.schedule(monitorId, monitor.intervalSeconds * 1000);
+  }
+
+  private async runCheck(monitorId: string): Promise<void> {
+    const monitor = this.monitors.get(monitorId);
+    if (!monitor || this.inFlight.has(monitorId)) return;
+    this.inFlight.add(monitorId);
+    try {
+      await this.poller.check(monitor);
+    } catch (error) {
+      this.logger.error(
+        `Check for ${monitor.name} failed to publish: ${error instanceof Error ? error.message : error}`,
+      );
+    } finally {
+      this.inFlight.delete(monitorId);
+    }
+  }
+
+  private clearTimer(monitorId: string): void {
+    const timer = this.timers.get(monitorId);
+    if (timer) clearTimeout(timer);
+    this.timers.delete(monitorId);
+  }
+
+  /** Spreads first checks over the interval so monitors do not all fire together. */
+  private initialDelay(intervalSeconds: number): number {
+    return Math.floor(Math.random() * Math.min(intervalSeconds, 30) * 1000);
+  }
+
+  private async syncWithRetry(): Promise<void> {
+    let delay = 2000;
+    while (!this.stopping && !this.synced) {
+      if (await this.sync()) return;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, 60000);
+    }
+  }
+
+  /** Replaces the schedule with the gateway's list of active monitors. */
+  private async sync(): Promise<boolean> {
+    const baseUrl = this.config.getOrThrow<string>('API_GATEWAY_URL');
+    try {
+      const response = await axios.get<ActiveMonitorsResponse>(
+        `${baseUrl}/internal/monitors/active`,
+        {
+          headers: {
+            'X-Internal-Secret':
+              this.config.getOrThrow<string>('INTERNAL_SECRET'),
+          },
+          timeout: 15000,
+        },
+      );
+      const incoming = new Map<string, MonitorConfig>();
+      for (const raw of response.data.data) {
+        const parsed = monitorConfigSchema.safeParse(raw);
+        if (!parsed.success) {
+          this.logger.warn(
+            `Skipping invalid monitor ${raw.id}: ${parsed.error.message}`,
+          );
+          continue;
+        }
+        incoming.set(parsed.data.id, parsed.data);
+        this.poller.seedState(parsed.data.id, raw.currentStatus);
+      }
+      for (const id of [...this.monitors.keys()])
+        if (!incoming.has(id)) this.remove(id);
+      for (const monitor of incoming.values()) this.upsert(monitor);
+      this.synced = true;
+      this.logger.log(`Synced ${incoming.size} active monitor(s)`);
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        `Monitor sync failed: ${error instanceof Error ? error.message : error}`,
+      );
+      return false;
     }
   }
 }

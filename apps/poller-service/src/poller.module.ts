@@ -1,32 +1,32 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ScheduleModule } from '@nestjs/schedule';
-import Redis from 'ioredis';
+import { ConfigModule } from '@nestjs/config';
+import { AlertGate, HealthModule, RedisModule } from '@app/common';
+import { pollerEnv, validateEnv } from '@app/config';
+import { LoggerModule } from '@app/logger';
 import { RabbitMQModule } from '@app/rabbitmq';
+import { ConfigConsumer } from './consumers/config.consumer';
+import { PollerHealthChecks } from './health/poller-health.checks';
 import { PollerService } from './poller.service';
 import { SchedulerService } from './scheduler.service';
-import { ConfigConsumer } from './consumers/config.consumer';
-import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      cache: true,
+      validate: validateEnv(pollerEnv, 'poller-service'),
     }),
-    RabbitMQModule,
-    ScheduleModule.forRoot(),
+    LoggerModule,
+    RedisModule,
+    RabbitMQModule.forService('poller-service'),
+    HealthModule.forService('poller-service'),
   ],
-  controllers: [HealthController],
   providers: [
+    AlertGate,
     PollerService,
     SchedulerService,
     ConfigConsumer,
-    {
-      provide: 'REDIS_CLIENT',
-      useFactory: (configService: ConfigService) =>
-        new Redis(configService.getOrThrow<string>('REDIS_URL')),
-      inject: [ConfigService],
-    },
+    PollerHealthChecks,
   ],
 })
 export class PollerModule {}

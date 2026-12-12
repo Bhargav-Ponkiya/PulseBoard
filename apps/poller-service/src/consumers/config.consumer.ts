@@ -1,87 +1,37 @@
-import { Injectable, Logger } from '@nestjs/common';
 import { RabbitSubscribe } from '@golevelup/nestjs-rabbitmq';
-import { EXCHANGES, QUEUES } from '@app/rabbitmq';
-import { MonitorConfig } from '../interfaces/monitor-config.interface';
+import { Injectable } from '@nestjs/common';
+import { ConsumeMessage } from 'amqplib';
+import { MessageProcessor, QUEUES, subscribeTo } from '@app/rabbitmq';
 import { SchedulerService } from '../scheduler.service';
 
-interface ConfigMessage {
-  type:
-    | 'MONITOR_CREATED'
-    | 'MONITOR_UPDATED'
-    | 'MONITOR_DELETED'
-    | 'MONITOR_TOGGLED'
-    | 'MONITOR_CHECK_NOW';
-  monitor?: MonitorConfig;
-  monitorId?: string;
-  isActive?: boolean;
-}
-
+/** Applies monitor create/update/delete/check-now messages from the API gateway. */
 @Injectable()
 export class ConfigConsumer {
-  private readonly logger = new Logger(ConfigConsumer.name);
+  constructor(
+    private readonly processor: MessageProcessor,
+    private readonly scheduler: SchedulerService,
+  ) {}
 
-  constructor(private readonly schedulerService: SchedulerService) {}
-
-  @RabbitSubscribe({
-    exchange: EXCHANGES.CONFIG,
-    queue: QUEUES.POLLER_CONFIG.name,
-    createQueueIfNotExists: true,
-    queueOptions: {
-      durable: true,
-      deadLetterExchange: EXCHANGES.DLX,
-      deadLetterRoutingKey: 'dlq',
-    },
-  })
-  /** Handles incoming monitor configuration changes from RabbitMQ. */
-  handleConfigChange(payload: ConfigMessage): void {
-    const { type, monitor, monitorId, isActive } = payload;
-
-    this.logger.log(
-      `Config event received: ${type} ${monitor?.id ?? monitorId ?? ''}`,
+  /** Handles one monitor.config_changed message. */
+  @RabbitSubscribe(subscribeTo(QUEUES.POLLER_CONFIG))
+  async onConfigChanged(
+    message: unknown,
+    amqpMsg: ConsumeMessage,
+  ): Promise<void> {
+    await this.processor.process<'monitor.config_changed'>(
+      QUEUES.POLLER_CONFIG,
+      message,
+      amqpMsg,
+      async (event) => {
+        const change = event.payload;
+        if (change.action === 'delete') {
+          this.scheduler.remove(change.monitorId);
+        } else if (change.action === 'check_now') {
+          await this.scheduler.checkNow(change.monitor);
+        } else {
+          this.scheduler.upsert(change.monitor);
+        }
+      },
     );
-
-    switch (type) {
-      case 'MONITOR_CREATED':
-        if (monitor) {
-          this.schedulerService.registerMonitor(monitor);
-        }
-        break;
-
-      case 'MONITOR_UPDATED':
-        if (monitor) {
-          if (monitor.isActive) {
-            this.schedulerService.updateMonitor(monitor);
-          } else {
-            this.schedulerService.unregisterMonitor(monitor.id);
-          }
-        }
-        break;
-
-      case 'MONITOR_DELETED':
-        if (monitorId) {
-          this.schedulerService.unregisterMonitor(monitorId);
-        }
-        break;
-
-      case 'MONITOR_TOGGLED':
-        if (monitor) {
-          if (monitor.isActive) {
-            this.schedulerService.registerMonitor(monitor);
-          } else {
-            this.schedulerService.unregisterMonitor(monitor.id);
-          }
-        }
-        break;
-
-      case 'MONITOR_CHECK_NOW':
-        if (monitor) {
-          this.logger.log(`Manual check triggered for monitor ${monitor.id}`);
-          void this.schedulerService.pollerService.pingMonitor(monitor);
-        }
-        break;
-
-      default:
-        this.logger.warn(`Unknown config event type: ${String(type)}`);
-    }
   }
 }

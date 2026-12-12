@@ -1,186 +1,189 @@
-import { Injectable, Inject, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AmqpConnection } from '@golevelup/nestjs-rabbitmq';
-import Redis from 'ioredis';
 import axios, { AxiosError } from 'axios';
-import { MetricPayload, IncidentPayload } from '@app/common';
-import { EXCHANGES, ROUTING_KEYS } from '@app/rabbitmq';
-import { MonitorConfig } from './interfaces/monitor-config.interface';
+import { randomUUID } from 'crypto';
+import { AlertGate, createSafeLookup, runWithCorrelation } from '@app/common';
+import { MonitorConfig } from '@app/contracts';
+import { EventPublisher } from '@app/rabbitmq';
+
+export interface CheckResult {
+  status: 'UP' | 'DOWN';
+  statusCode: number;
+  latencyMs: number;
+  errorCode: string | null;
+}
+
+/** Consecutive failed checks before a monitor is considered down (avoids paging on one blip). */
+export const FAILURES_BEFORE_DOWN = 2;
 
 @Injectable()
 export class PollerService {
   private readonly logger = new Logger(PollerService.name);
-  private readonly inFlightPings = new Set<string>();
+  /** Last known state per monitor. One poller instance owns all monitors. */
+  private readonly state = new Map<
+    string,
+    { status: 'UP' | 'DOWN' | 'PENDING'; failures: number }
+  >();
+  private readonly lookup: ReturnType<typeof createSafeLookup>;
 
   constructor(
-    private readonly configService: ConfigService,
-    private readonly amqpConnection: AmqpConnection,
-    @Inject('REDIS_CLIENT') private readonly redis: Redis,
-  ) {}
+    private readonly publisher: EventPublisher,
+    private readonly gate: AlertGate,
+    config: ConfigService,
+  ) {
+    this.lookup = createSafeLookup(
+      config.get<boolean>('ALLOW_PRIVATE_MONITOR_TARGETS') === true,
+    );
+  }
 
-  /** Pings a monitor URL and publishes the metric result to RabbitMQ. */
-  async pingMonitor(monitor: MonitorConfig): Promise<void> {
-    if (this.inFlightPings.has(monitor.id)) {
+  /** Seeds the in-memory state from the database status so restarts do not re-alert. */
+  seedState(monitorId: string, status: 'UP' | 'DOWN' | 'PENDING'): void {
+    if (!this.state.has(monitorId)) {
+      this.state.set(monitorId, {
+        status,
+        failures: status === 'DOWN' ? FAILURES_BEFORE_DOWN : 0,
+      });
+    }
+  }
+
+  /** Forgets a deleted monitor. */
+  forget(monitorId: string): void {
+    this.state.delete(monitorId);
+  }
+
+  /** Runs one HTTP check, publishes the metric, and raises or resolves an incident on a state change. */
+  async check(monitor: MonitorConfig): Promise<CheckResult> {
+    const correlationId = randomUUID();
+    return runWithCorrelation(correlationId, async () => {
+      const result = await this.probe(monitor);
+      await this.publisher.publish('metric.recorded', {
+        monitorId: monitor.id,
+        projectId: monitor.projectId,
+        service: monitor.service,
+        status: result.status,
+        statusCode: result.statusCode,
+        latencyMs: result.latencyMs,
+        errorCode: result.errorCode,
+        checkedAt: new Date(),
+      });
+      await this.applyTransition(monitor, result);
+      return result;
+    });
+  }
+
+  private async probe(monitor: MonitorConfig): Promise<CheckResult> {
+    const started = performance.now();
+    try {
+      const response = await axios.get(monitor.url, {
+        timeout: monitor.timeoutMs,
+        maxRedirects: 3,
+        validateStatus: () => true,
+        responseType: 'stream',
+        lookup: this.lookup,
+        headers: { 'User-Agent': 'PulseBoard-Monitor/2.0 (+uptime check)' },
+      });
+      // Only the status matters; do not download the body.
+      const stream = response.data as NodeJS.ReadableStream & {
+        destroy?: () => void;
+      };
+      stream.destroy?.();
+      const latencyMs = Math.round(performance.now() - started);
+      const ok = response.status === monitor.expectedStatus;
+      return {
+        status: ok ? 'UP' : 'DOWN',
+        statusCode: response.status,
+        latencyMs,
+        errorCode: ok ? null : `HTTP_${response.status}`,
+      };
+    } catch (error) {
+      const latencyMs = Math.round(performance.now() - started);
+      const code =
+        error instanceof AxiosError
+          ? (error.code ?? 'REQUEST_FAILED')
+          : 'REQUEST_FAILED';
+      const errorCode =
+        error instanceof Error && error.name === 'UnsafeUrlError'
+          ? 'BLOCKED_PRIVATE_ADDRESS'
+          : code;
+      return {
+        status: 'DOWN',
+        statusCode: 0,
+        latencyMs,
+        errorCode: errorCode.slice(0, 64),
+      };
+    }
+  }
+
+  private async applyTransition(
+    monitor: MonitorConfig,
+    result: CheckResult,
+  ): Promise<void> {
+    const previous = this.state.get(monitor.id) ?? {
+      status: 'PENDING' as const,
+      failures: 0,
+    };
+
+    if (result.status === 'UP') {
+      this.state.set(monitor.id, { status: 'UP', failures: 0 });
+      if (previous.status === 'DOWN') {
+        this.logger.log(`Monitor ${monitor.name} recovered`);
+        await this.publisher.publish('incident.resolved', {
+          projectId: monitor.projectId,
+          service: monitor.service,
+          monitorId: monitor.id,
+          reason: 'monitor_recovered',
+          resolvedAt: new Date(),
+        });
+      }
       return;
     }
 
-    this.inFlightPings.add(monitor.id);
-    this.logger.debug(`Starting ping for monitor ${monitor.id} (${monitor.url})`);
+    const failures = previous.failures + 1;
+    const nowDown = failures >= FAILURES_BEFORE_DOWN;
+    this.state.set(monitor.id, {
+      status: nowDown ? 'DOWN' : previous.status,
+      failures,
+    });
+    if (!nowDown) return;
 
-    try {
-      const startTime = Date.now();
-      let status: 'UP' | 'DOWN';
-      let statusCode: number;
-      let errorCode: string | undefined;
-      let latencyMs: number;
-
-      try {
-        const response = await axios.get(monitor.url, {
-          timeout: monitor.timeoutMs,
-          validateStatus: () => true,
-          maxRedirects: 5,
-        });
-
-        latencyMs = Date.now() - startTime;
-        statusCode = response.status;
-        const isUp = response.status === monitor.expectedStatus;
-        status = isUp ? 'UP' : 'DOWN';
-        if (!isUp) {
-          errorCode = 'UNEXPECTED_STATUS';
-        }
-      } catch (err) {
-        const axiosError = err as AxiosError;
-        latencyMs = Date.now() - startTime;
-        statusCode = 0;
-        status = 'DOWN';
-
-        switch (axiosError.code) {
-          case 'ECONNABORTED':
-            errorCode = 'TIMEOUT';
-            break;
-          case 'ENOTFOUND':
-            errorCode = 'DNS_FAILURE';
-            break;
-          case 'ECONNREFUSED':
-            errorCode = 'CONNECTION_REFUSED';
-            break;
-          default:
-            errorCode = 'UNKNOWN';
-        }
-      }
-
-      const payload: MetricPayload = {
-        monitorId: monitor.id,
-        projectId: monitor.projectId,
-        status,
-        statusCode,
-        latencyMs,
-        errorCode,
-        timestamp: new Date(),
-      };
-
-      try {
-        await this.amqpConnection.publish(
-          EXCHANGES.TELEMETRY,
-          ROUTING_KEYS.METRIC_RAW,
-          payload,
-          { persistent: true },
-        );
-      } catch (pubErr) {
-        this.logger.error(`Failed to publish metric for monitor ${monitor.id}`, pubErr);
-      }
-
-      const statusTtl = Math.max(120, monitor.intervalSeconds * 2);
-      const currentStatus = await this.redis.get(`monitor:status:${monitor.id}`);
-
-      await this.redis.set(`monitor:status:${monitor.id}`, status, 'EX', statusTtl);
-
-      if (currentStatus !== status) {
-        if (status === 'DOWN') {
-          await this.handleDownDetected(monitor);
-        } else {
-          await this.handleUpDetected(monitor);
-        }
-      }
-    } finally {
-      this.inFlightPings.delete(monitor.id);
-    }
-  }
-
-  /** Handles a DOWN status transition and triggers an incident event with debounce. */
-  private async handleDownDetected(monitor: MonitorConfig): Promise<void> {
-    try {
-      const ttl30Days = 2592000;
-      const wasSet = await this.redis.set(
-        `incident:active:${monitor.id}`,
-        '1',
-        'EX',
-        ttl30Days,
-        'NX',
-      );
-
-      if (wasSet !== 'OK') {
-        await this.redis.expire(`incident:active:${monitor.id}`, ttl30Days);
-        return;
-      }
-
-      const incidentPayload: IncidentPayload = {
-        monitorId: monitor.id,
-        projectId: monitor.projectId,
-        status: 'trigger',
-        startedAt: new Date(),
-      };
-
-      await this.amqpConnection.publish(
-        EXCHANGES.EVENTS,
-        ROUTING_KEYS.INCIDENT_TRIGGER,
-        incidentPayload,
-        { persistent: true },
-      );
-
+    const candidateId = randomUUID();
+    const decision = await this.gate.evaluate(
+      monitor.projectId,
+      monitor.service,
+      candidateId,
+    );
+    if (decision.opened) {
       this.logger.warn(
-        `Incident triggered for monitor ${monitor.id} (${monitor.url})`,
+        `Monitor ${monitor.name} is down (${result.errorCode}); opening incident`,
       );
-    } catch (err) {
-      this.logger.error(
-        `Error in handleDownDetected for monitor ${monitor.id}`,
-        err,
+      await this.publisher.publish(
+        'incident.triggered',
+        {
+          projectId: monitor.projectId,
+          service: monitor.service,
+          source: 'monitor',
+          monitorId: monitor.id,
+          startedAt: new Date(),
+          signal: {
+            errorCount: failures,
+            windowSeconds: monitor.intervalSeconds * failures,
+            threshold: FAILURES_BEFORE_DOWN,
+            topFingerprint: null,
+            sampleMessage: `${monitor.name} (${monitor.url}) returned ${result.errorCode ?? 'an error'}`,
+            errorCode: result.errorCode,
+          },
+        },
+        { id: candidateId },
       );
-    }
-  }
-
-  /** Handles an UP status transition and publishes a resolution event. */
-  private async handleUpDetected(monitor: MonitorConfig): Promise<void> {
-    try {
-      const exists = await this.redis.get(`incident:active:${monitor.id}`);
-
-      if (!exists) {
-        return;
-      }
-
-      await this.redis.del(`incident:active:${monitor.id}`);
-
-      const resolvedPayload = {
-        monitorId: monitor.id,
+    } else if (decision.triggerEventId) {
+      await this.publisher.publish('incident.alert_suppressed', {
         projectId: monitor.projectId,
-        resolvedAt: new Date(),
-      };
-
-      await this.amqpConnection.publish(
-        EXCHANGES.EVENTS,
-        ROUTING_KEYS.INCIDENT_RESOLVED,
-        resolvedPayload,
-        { persistent: true },
-      );
-
-      this.logger.log(
-        `Incident resolved for monitor ${monitor.id} (${monitor.url})`,
-      );
-    } catch (err) {
-      this.logger.error(
-        `Error in handleUpDetected for monitor ${monitor.id}`,
-        err,
-      );
+        service: monitor.service,
+        suppressedCount: decision.suppressedCount,
+        triggerEventId: decision.triggerEventId,
+        source: 'monitor',
+        at: new Date(),
+      });
     }
   }
 }
