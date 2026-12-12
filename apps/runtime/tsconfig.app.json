@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "declaration": false,
+    "outDir": "../../dist/apps/runtime"
+  },
+  "include": ["src/**/*", "../api-gateway/src/**/*", "../poller-service/src/**/*", "../ingestor-service/src/**/*", "../alert-service/src/**/*"],
+  "exclude": ["node_modules", "dist", "test", "**/*spec.ts"]
+}
