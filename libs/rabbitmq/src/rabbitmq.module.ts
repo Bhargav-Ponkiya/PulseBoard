@@ -1,134 +1,115 @@
-import { Module, Global } from '@nestjs/common';
-import { RabbitMQModule as NestRabbitMQModule } from '@golevelup/nestjs-rabbitmq';
+import {
+  RabbitMQModule as GolevelupRabbitMQModule,
+  MessageHandlerErrorBehavior,
+} from '@golevelup/nestjs-rabbitmq';
+import { DynamicModule, Global, Module, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EXCHANGES, QUEUES, ROUTING_KEYS } from './rabbitmq.constants';
+import { EventPublisher } from './event-publisher.service';
+import { MessageProcessor } from './message-processor.service';
+import {
+  DLQ_QUEUE,
+  DLQ_ROUTING_KEY,
+  EXCHANGES,
+  QUEUES,
+  WORK_QUEUE_OPTIONS,
+  retryQueueName,
+  retryQueueOptions,
+} from './rabbitmq.constants';
+
+/**
+ * Declares the whole topology up front (exchanges, work queues with their
+ * bindings, retry queues and the DLQ) so that publishers never publish into an
+ * exchange that has no bound queue, whichever service starts first.
+ */
+function amqpModule(serviceName: string): DynamicModule {
+  return GolevelupRabbitMQModule.forRootAsync({
+    useFactory: (config: ConfigService) => ({
+      name: serviceName,
+      uri: config.getOrThrow<string>('RABBITMQ_URL'),
+      prefetchCount: config.get<number>('RABBITMQ_PREFETCH') ?? 10,
+      // Handlers catch their own errors (see MessageProcessor). This is only a
+      // safety net: never requeue in a tight loop, dead-letter instead.
+      defaultSubscribeErrorBehavior: MessageHandlerErrorBehavior.NACK,
+      defaultPublishOptions: {
+        persistent: true,
+        contentType: 'application/json',
+      },
+      connectionInitOptions: { wait: true, timeout: 30000, reject: true },
+      connectionManagerOptions: {
+        heartbeatIntervalInSeconds: 30,
+        reconnectTimeInSeconds: 5,
+        connectionOptions: {
+          clientProperties: { connection_name: `pulseboard:${serviceName}` },
+        },
+      },
+      exchanges: [
+        { name: EXCHANGES.CONFIG, type: 'fanout', options: { durable: true } },
+        {
+          name: EXCHANGES.TELEMETRY,
+          type: 'topic',
+          options: { durable: true },
+        },
+        { name: EXCHANGES.EVENTS, type: 'topic', options: { durable: true } },
+        { name: EXCHANGES.RETRY, type: 'direct', options: { durable: true } },
+        { name: EXCHANGES.DLX, type: 'topic', options: { durable: true } },
+      ],
+      queues: [
+        ...Object.values(QUEUES).flatMap((queue) => [
+          {
+            name: queue.name,
+            exchange: queue.exchange,
+            routingKey:
+              queue.exchange === EXCHANGES.CONFIG ? '' : [...queue.routingKeys],
+            options: WORK_QUEUE_OPTIONS,
+          },
+          {
+            name: retryQueueName(queue.name),
+            exchange: EXCHANGES.RETRY,
+            routingKey: queue.name,
+            options: retryQueueOptions(queue.name),
+          },
+        ]),
+        {
+          name: DLQ_QUEUE,
+          exchange: EXCHANGES.DLX,
+          routingKey: DLQ_ROUTING_KEY,
+          options: { durable: true },
+        },
+      ],
+      enableControllerDiscovery: false,
+    }),
+    inject: [ConfigService],
+  });
+}
+
+/**
+ * golevelup keeps a process-wide "handlers registered" flag. Several services
+ * share one process in the single-container runtime, so the flag is cleared
+ * before each application bootstraps; handlers are still bound only to their
+ * own service's connection (see subscribeTo).
+ */
+function allowHandlerRegistration(): void {
+  (
+    GolevelupRabbitMQModule as unknown as { bootstrapped: boolean }
+  ).bootstrapped = false;
+}
 
 @Global()
-@Module({
-  imports: [
-    NestRabbitMQModule.forRootAsync({
-      useFactory: (configService: ConfigService) => ({
-        uri: configService.getOrThrow<string>('RABBITMQ_URL'),
-        /**
-         * Wait for a healthy connection before continuing bootstrap.
-         * Increases timeout to 30s and enables auto-reconnect so the service
-         * survives transient network blips and slow Docker starts.
-         */
-        connectionInitOptions: {
-          wait: true,
-          timeout: 30000,
-          reject: false,
-        },
-        /**
-         * amqp-connection-manager options: heartbeat prevents idle connections
-         * from being dropped by firewalls; reconnectTimeInSeconds controls
-         * retry interval on connection loss.
-         */
-        connectionManagerOptions: {
-          heartbeatIntervalInSeconds: 60,
-          reconnectTimeInSeconds: 5,
-        },
-        exchanges: [
-          { name: EXCHANGES.CONFIG, type: 'fanout', durable: true },
-          { name: EXCHANGES.TELEMETRY, type: 'topic', durable: true },
-          { name: EXCHANGES.EVENTS, type: 'topic', durable: true },
-          { name: EXCHANGES.DLX, type: 'topic', durable: true },
-        ],
-        queues: [
-          {
-            name: QUEUES.POLLER_CONFIG.name,
-            options: {
-              durable: true,
-              deadLetterExchange: EXCHANGES.DLX,
-              deadLetterRoutingKey: 'dlq',
-            },
-          },
-          {
-            name: QUEUES.INGESTOR_METRIC.name,
-            options: {
-              durable: true,
-              deadLetterExchange: EXCHANGES.DLX,
-              deadLetterRoutingKey: 'dlq',
-            },
-          },
-          {
-            name: QUEUES.INGESTOR_LOG.name,
-            options: {
-              durable: true,
-              deadLetterExchange: EXCHANGES.DLX,
-              deadLetterRoutingKey: 'dlq',
-            },
-          },
-          {
-            name: QUEUES.INGESTOR_RESOLVED.name,
-            options: {
-              durable: true,
-              deadLetterExchange: EXCHANGES.DLX,
-              deadLetterRoutingKey: 'dlq',
-            },
-          },
-          {
-            name: QUEUES.ALERTER_INCIDENT.name,
-            options: {
-              durable: true,
-              deadLetterExchange: EXCHANGES.DLX,
-              deadLetterRoutingKey: 'dlq',
-            },
-          },
-          {
-            name: QUEUES.ALERTER_RESOLVED.name,
-            options: {
-              durable: true,
-              deadLetterExchange: EXCHANGES.DLX,
-              deadLetterRoutingKey: 'dlq',
-            },
-          },
-          {
-            name: QUEUES.DLQ.name,
-            options: { durable: true },
-          },
-        ],
-        bindings: [
-          {
-            exchange: EXCHANGES.CONFIG,
-            queue: QUEUES.POLLER_CONFIG.name,
-            routingKey: '',
-          },
-          {
-            exchange: EXCHANGES.TELEMETRY,
-            queue: QUEUES.INGESTOR_METRIC.name,
-            routingKey: ROUTING_KEYS.METRIC_RAW,
-          },
-          {
-            exchange: EXCHANGES.TELEMETRY,
-            queue: QUEUES.INGESTOR_LOG.name,
-            routingKey: ROUTING_KEYS.LOG_RAW,
-          },
-          {
-            exchange: EXCHANGES.EVENTS,
-            queue: QUEUES.INGESTOR_RESOLVED.name,
-            routingKey: ROUTING_KEYS.INCIDENT_RESOLVED,
-          },
-          {
-            exchange: EXCHANGES.EVENTS,
-            queue: QUEUES.ALERTER_INCIDENT.name,
-            routingKey: ROUTING_KEYS.INCIDENT_TRIGGER,
-          },
-          {
-            exchange: EXCHANGES.EVENTS,
-            queue: QUEUES.ALERTER_RESOLVED.name,
-            routingKey: ROUTING_KEYS.INCIDENT_RESOLVED,
-          },
-          {
-            exchange: EXCHANGES.DLX,
-            queue: QUEUES.DLQ.name,
-            routingKey: 'dlq',
-          },
-        ],
-      }),
-      inject: [ConfigService],
-    }),
-  ],
-  exports: [NestRabbitMQModule],
-})
-export class RabbitMQModule {}
+@Module({})
+export class RabbitMQModule implements OnModuleInit {
+  /** RabbitMQ for one service: connection, topology, publisher and processor. */
+  static forService(serviceName: string): DynamicModule {
+    const amqp = amqpModule(serviceName);
+    return {
+      module: RabbitMQModule,
+      imports: [amqp],
+      providers: [EventPublisher, MessageProcessor],
+      exports: [amqp, EventPublisher, MessageProcessor],
+    };
+  }
+
+  /** Runs before golevelup's onApplicationBootstrap for this application. */
+  onModuleInit(): void {
+    allowHandlerRegistration();
+  }
+}
