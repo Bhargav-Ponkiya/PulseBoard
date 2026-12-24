@@ -124,9 +124,9 @@ export default function OverviewPage() {
                   Services appear here when logs arrive or a monitor runs.
                 </EmptyState>
               ) : (
-                <ul className="grid gap-px overflow-hidden rounded-b-xl bg-line sm:grid-cols-2 lg:grid-cols-3">
+                <ul className="grid gap-px overflow-hidden rounded-b-xl bg-surface sm:grid-cols-2 lg:grid-cols-3">
                   {data.services.map((service) => (
-                    <li key={service.name} className="bg-surface px-5 py-4">
+                    <li key={service.name} className="px-5 py-4 ring-1 ring-line">
                       <div className="flex items-center justify-between gap-2">
                         <p className="truncate font-mono text-sm text-ink">{service.name}</p>
                         <HealthBadge health={service.health} />

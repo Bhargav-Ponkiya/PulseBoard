@@ -7,7 +7,7 @@ if (process.env.VERCEL && !process.env.API_PROXY_TARGET) {
   // Fail the build, so the previous deployment stays live instead of a site with no API.
   throw new Error('Set API_PROXY_TARGET to the URL of the Render service in the Vercel project settings.');
 }
-const apiTarget = (process.env.API_PROXY_TARGET || 'http://localhost:3005').replace(/\/$/, '');
+const apiTarget = (process.env.API_PROXY_TARGET || 'http://localhost:3001').replace(/\/$/, '');
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {

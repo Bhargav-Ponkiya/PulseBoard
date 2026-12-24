@@ -6,7 +6,7 @@ import type { AuthResult, DemoSession } from './types';
 /** Same-origin prefix; Next rewrites /api/* to the gateway. */
 export const API_PREFIX = '/api';
 /** Direct gateway URL, used only for the live stream (proxies may buffer SSE). */
-export const STREAM_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3005').replace(/\/$/, '');
+export const STREAM_BASE = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001').replace(/\/$/, '');
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 const DEMO_FLAG = 'pb_demo';
