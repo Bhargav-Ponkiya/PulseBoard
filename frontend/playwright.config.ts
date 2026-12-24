@@ -29,7 +29,7 @@ export default defineConfig({
       command: 'npx next build && npx next start -p 3100',
       url: site,
       timeout: 240_000,
-      env: { API_PROXY_TARGET: api, NEXT_PUBLIC_API_URL: api, NEXT_PUBLIC_SITE_URL: site },
+      env: { PROXY_SECRET: 'integration-test-proxy-secret', API_PROXY_TARGET: api, NEXT_PUBLIC_API_URL: api, NEXT_PUBLIC_SITE_URL: site },
     },
   ],
 });

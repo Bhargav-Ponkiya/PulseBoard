@@ -3,6 +3,10 @@
  * refresh-token cookie is first-party. API_PROXY_TARGET is the gateway's URL,
  * read at build time on Vercel.
  */
+if (process.env.VERCEL && !process.env.API_PROXY_TARGET) {
+  // Fail the build, so the previous deployment stays live instead of a site with no API.
+  throw new Error('Set API_PROXY_TARGET to the URL of the Render service in the Vercel project settings.');
+}
 const apiTarget = (process.env.API_PROXY_TARGET || 'http://localhost:3005').replace(/\/$/, '');
 
 /** @type {import('next').NextConfig} */

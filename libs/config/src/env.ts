@@ -97,6 +97,8 @@ export const gatewayEnv = baseEnv
     COOKIE_SECURE: bool(false),
     ALLOW_PRIVATE_MONITOR_TARGETS: bool(false),
     TRUST_PROXY: bool(false),
+    /** Shared with the website's proxy, so it can vouch for the visitor's IP. */
+    PROXY_SECRET: z.string().min(16).optional(),
   });
 export type GatewayEnv = z.infer<typeof gatewayEnv>;
 

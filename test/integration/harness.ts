@@ -123,6 +123,7 @@ export class Runtime {
         SERVICE_HEALTH_URLS:
           'ingestor-service=http://127.0.0.1:3203,alert-service=http://127.0.0.1:3204,poller-service=http://127.0.0.1:3202',
         AI_PROVIDER: 'mock',
+        PROXY_SECRET: 'integration-test-proxy-secret',
         DEMO_ENABLED: 'false',
         ALLOW_PRIVATE_MONITOR_TARGETS: 'true',
         ...this.extraEnv,

@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
-import { bootstrapService } from '@app/common';
+import { ConfigService } from '@nestjs/config';
+import { bootstrapService, visitorIpMiddleware } from '@app/common';
 import { splitList } from '@app/config';
 import { EventPublisher } from '@app/rabbitmq';
 import { AppModule } from './app.module';
@@ -20,6 +21,11 @@ export async function bootstrapGateway(
     rawBody: true,
     corsOrigins: (config) => splitList(config.get<string>('FRONTEND_URL')),
     configure: (nest) => {
+      nest.use(
+        visitorIpMiddleware(
+          nest.get(ConfigService).get<string>('PROXY_SECRET'),
+        ),
+      );
       nest.use(cookieParser());
       nest.useBodyParser('json', { limit: '256kb' });
     },

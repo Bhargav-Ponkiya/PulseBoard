@@ -1,7 +1,7 @@
 {
   "name": "PulseBoard",
   "version": "0.0.1",
-  "description": "",
+  "description": "Open-source incident correlation: from error spike to suspect commit and root-cause report",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
