@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomUUID } from 'crypto';
+import { createHash } from 'crypto';
 import Redis from 'ioredis';
 import { AlertGate, LivePublisher, REDIS_CLIENT } from '@app/common';
 import { EventPublisher } from '@app/rabbitmq';
@@ -26,6 +26,17 @@ export function alertsForBurst(
 ): number {
   const before = total - added;
   return Math.max(0, total - Math.max(before, threshold - 1));
+}
+
+/**
+ * Id of the incident trigger that a log batch may raise. Deterministic, so a
+ * batch redelivered after a crash re-publishes the same trigger (consumers
+ * drop duplicates by id) instead of losing it.
+ */
+export function triggerIdFor(eventId: string, service: string): string {
+  const hex = createHash('sha1').update(`${eventId}:${service}`).digest('hex');
+  const variant = ((parseInt(hex[16], 16) & 3) | 8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 export const errorKeys = {
@@ -56,7 +67,12 @@ export class ErrorRateEvaluator {
     private readonly config: ConfigService,
   ) {}
 
-  /** Evaluates one batch's errors for one service. Safe to call again for a redelivered batch. */
+  /**
+   * Evaluates one batch's errors for one service. Safe to call again for a
+   * redelivered batch: `alerteval:*` is 'counted' once the errors are in the
+   * window and 'done' once every publish was confirmed, so a crash in between
+   * resumes at the alert decision without counting the errors twice.
+   */
   async evaluate(eventId: string, burst: ErrorBurst): Promise<void> {
     const settings = await this.settings.get(burst.projectId);
     if (!settings.exists) return;
@@ -71,9 +87,10 @@ export class ErrorRateEvaluator {
     const quietSeconds =
       (this.config.get<number>('INCIDENT_QUIET_MINUTES') ?? 10) * 60;
 
+    const evaluatedKey = errorKeys.evaluated(eventId, burst.service);
     const results = await this.redis
       .multi()
-      .set(errorKeys.evaluated(eventId, burst.service), '1', 'EX', 3600, 'NX')
+      .set(evaluatedKey, 'counted', 'EX', 3600, 'NX')
       .incrby(currentKey, burst.errorCount)
       .expire(currentKey, window * 2)
       .get(previousKey)
@@ -85,25 +102,53 @@ export class ErrorRateEvaluator {
       )
       .exec();
     if (!results) throw new Error('Redis transaction aborted');
-    if (results[0][1] !== 'OK') {
-      // Redelivered batch already counted: undo the increment and stop.
-      await this.redis.decrby(currentKey, burst.errorCount);
-      return;
+    const resumed = results[0][1] !== 'OK';
+    let current = Number(results[1][1]);
+    if (resumed) {
+      // Redelivered batch: its errors are already in the window.
+      current = await this.redis.decrby(currentKey, burst.errorCount);
+      if ((await this.redis.get(evaluatedKey)) === 'done') return;
     }
-    const total = Number(results[1][1]) + Number(results[3][1] ?? 0);
+    const total = current + Number(results[3][1] ?? 0);
     const alerts = alertsForBurst(total, burst.errorCount, settings.threshold);
-    if (alerts === 0) return;
+    if (alerts > 0)
+      await this.raise(burst, {
+        triggerId: triggerIdFor(eventId, burst.service),
+        alerts,
+        total,
+        window,
+        threshold: settings.threshold,
+        resumed,
+      });
+    await this.redis.set(evaluatedKey, 'done', 'EX', 3600);
+  }
 
-    const candidateId = randomUUID();
-    const decision = await this.gate.evaluate(
-      burst.projectId,
-      burst.service,
-      candidateId,
-      alerts,
-    );
+  /** Opens an incident or records the alerts as suppressed duplicates. */
+  private async raise(
+    burst: ErrorBurst,
+    alert: {
+      triggerId: string;
+      alerts: number;
+      total: number;
+      window: number;
+      threshold: number;
+      resumed: boolean;
+    },
+  ): Promise<void> {
+    const { triggerId, total, window, threshold } = alert;
+    const decision =
+      (alert.resumed
+        ? await this.gate.resume(burst.projectId, burst.service, triggerId)
+        : null) ??
+      (await this.gate.evaluate(
+        burst.projectId,
+        burst.service,
+        triggerId,
+        alert.alerts,
+      ));
     if (decision.opened) {
       this.logger.warn(
-        `${burst.service}: ${total} errors in ~${window}s (threshold ${settings.threshold}); opening incident`,
+        `${burst.service}: ${total} errors in ~${window}s (threshold ${threshold}); opening incident`,
       );
       await this.publisher.publish(
         'incident.triggered',
@@ -116,13 +161,13 @@ export class ErrorRateEvaluator {
           signal: {
             errorCount: total,
             windowSeconds: window,
-            threshold: settings.threshold,
+            threshold,
             topFingerprint: burst.topFingerprint,
             sampleMessage: burst.sampleMessage.slice(0, 4000),
             errorCode: null,
           },
         },
-        { id: candidateId },
+        { id: triggerId },
       );
     }
     if (decision.suppressedCount > 0 && decision.triggerEventId) {

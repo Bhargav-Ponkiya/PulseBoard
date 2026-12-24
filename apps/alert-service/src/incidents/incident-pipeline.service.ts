@@ -20,6 +20,9 @@ import { ActiveIncidentRegistry } from './active-incident.registry';
 import { EvidenceService } from './evidence.service';
 import { TimelineService } from './timeline.service';
 
+/** How long a suppressed count waits for its incident before it is dropped. */
+const SUPPRESSED_WAIT_MS = 30_000;
+
 interface PgDriverError {
   code?: string;
   constraint?: string;
@@ -210,7 +213,10 @@ export class IncidentPipeline {
         },
       )
       .getOne();
-    if (!incident) return;
+    if (!incident) {
+      await this.requireTriggerHandled(event);
+      return;
+    }
     if (suppressedCount <= incident.suppressedCount) return;
     await this.incidents.update({ id: incident.id }, { suppressedCount });
     await this.live.publish(projectId, {
@@ -219,6 +225,22 @@ export class IncidentPipeline {
       service,
       suppressedCount,
     });
+  }
+
+  /**
+   * Messages are handled concurrently, so a suppressed count can overtake the
+   * trigger that opens its incident. Throwing schedules a retry with backoff;
+   * old events are dropped because their incident will never exist.
+   */
+  private async requireTriggerHandled(
+    event: EventEnvelope<'incident.alert_suppressed'>,
+  ): Promise<void> {
+    const ageMs = Date.now() - new Date(event.occurredAt).getTime();
+    if (ageMs > SUPPRESSED_WAIT_MS) return;
+    const handled = await this.incidents.exists({
+      where: { triggerEventId: event.payload.triggerEventId },
+    });
+    if (!handled) throw new Error('Incident for this alert is not open yet');
   }
 
   private async create(

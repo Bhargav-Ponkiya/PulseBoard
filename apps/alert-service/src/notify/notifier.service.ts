@@ -42,7 +42,7 @@ export class NotifierService {
 
   private incidentUrl(incident: Incident): string {
     const base = splitList(this.config.get<string>('FRONTEND_URL'))[0] ?? '';
-    return `${base}/dashboard/incidents/${incident.id}`;
+    return `${base}/app/${incident.projectId}/incidents/${incident.id}`;
   }
 
   private summary(
