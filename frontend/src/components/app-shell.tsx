@@ -9,6 +9,7 @@ import { cn } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import type { Project } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { useTitle } from '@/lib/use-title';
 import { Logo } from './logo';
 import { useProject } from './project-context';
 import { Dot } from './ui';
@@ -178,7 +179,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="border-b border-line bg-signal/[0.06] px-4 py-2.5 text-center text-xs text-ink-2 sm:px-8">
             <Radio className="mr-1.5 inline h-3.5 w-3.5 text-signal" aria-hidden />
             You are in the read-only demo workspace with sample data. Use <span className="text-ink">Simulate an incident</span> to run the real pipeline.{' '}
-            <Link href="/register" className="text-signal underline-offset-4 hover:underline">
+            <Link href="/register" className="text-signal underline underline-offset-4 hover:no-underline">
               Create your own workspace
             </Link>
           </div>
@@ -192,6 +193,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 }
 
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+  useTitle(title);
   return (
     <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">

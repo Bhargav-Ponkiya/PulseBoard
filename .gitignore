@@ -43,3 +43,8 @@ scratch/
 .vscode/
 *.swp
 *.bak
+
+# Test output
+coverage/
+frontend/test-results/
+frontend/playwright-report/

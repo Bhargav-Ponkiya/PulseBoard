@@ -12,6 +12,7 @@ import { ago, cn, count, dateTime, duration, ms, sha7 } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import type { IncidentDetail, RcaReport, SuspectCommit, TimelineEvent } from '@/lib/types';
 import { useApi } from '@/lib/use-api';
+import { useTitle } from '@/lib/use-title';
 
 /** A clickable evidence reference (E1, C1, S1) that scrolls to its source. */
 function Ref({ id }: { id: string }) {
@@ -187,7 +188,7 @@ function CommitCard({ commit, top }: { commit: SuspectCommit; top: boolean }) {
         </ul>
       )}
       {commit.diffExcerpt && (
-        <pre className="scrollbar-thin mt-3 max-h-72 overflow-auto rounded-md border border-line bg-canvas p-3 text-xs leading-relaxed">
+        <pre tabIndex={0} role="region" aria-label="Commit diff" className="scrollbar-thin mt-3 max-h-72 overflow-auto rounded-md border border-line bg-canvas p-3 text-xs leading-relaxed">
           {commit.diffExcerpt.split('\n').map((line, i) => (
             <div key={i} className={cn(line.startsWith('+') && !line.startsWith('+++') ? 'text-ok' : line.startsWith('-') && !line.startsWith('---') ? 'text-bad' : line.startsWith('@@') ? 'text-info' : 'text-ink-3')}>
               {line || ' '}
@@ -272,6 +273,7 @@ export default function IncidentPage() {
   const { incidentId } = useParams<{ incidentId: string }>();
   const user = useSession((s) => s.user);
   const { data: incident, error, reload } = useApi<IncidentDetail>(`/projects/${project.id}/incidents/${incidentId}`);
+  useTitle(incident?.title);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -389,7 +391,7 @@ export default function IncidentPage() {
                     </div>
                   </div>
                   {e.stack && (
-                    <pre className="scrollbar-thin max-h-56 overflow-auto border-t border-line bg-canvas px-4 py-3 text-xs leading-relaxed text-ink-3">{e.stack}</pre>
+                    <pre tabIndex={0} role="region" aria-label="Stack trace" className="scrollbar-thin max-h-56 overflow-auto border-t border-line bg-canvas px-4 py-3 text-xs leading-relaxed text-ink-3">{e.stack}</pre>
                   )}
                 </article>
               ))}

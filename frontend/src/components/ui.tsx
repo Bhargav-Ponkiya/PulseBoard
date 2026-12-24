@@ -144,7 +144,11 @@ export function Notice({ tone = 'info', children, className }: { tone?: 'info' |
     bad: 'border-bad/30 bg-bad/5 text-ink-2',
     ok: 'border-ok/30 bg-ok/5 text-ink-2',
   };
-  return <div className={cn('rounded-lg border px-4 py-3 text-sm', tones[tone], className)}>{children}</div>;
+  return (
+    <div role={tone === 'bad' ? 'alert' : undefined} className={cn('rounded-lg border px-4 py-3 text-sm', tones[tone], className)}>
+      {children}
+    </div>
+  );
 }
 
 /** Copy-to-clipboard with an accessible confirmation. */
@@ -174,7 +178,7 @@ export function CodeBlock({ code, label, className }: { code: string; label?: st
         <span className="eyebrow">{label ?? 'code'}</span>
         <CopyButton value={code} />
       </div>
-      <pre className="scrollbar-thin overflow-x-auto p-4 text-xs leading-relaxed text-ink-2">
+      <pre tabIndex={0} role="region" aria-label="Code" className="scrollbar-thin overflow-x-auto p-4 text-xs leading-relaxed text-ink-2">
         <code>{code}</code>
       </pre>
     </div>

@@ -61,8 +61,10 @@ export async function refreshSession(): Promise<boolean> {
         const data = await parse<AuthResult>(res);
         useSession.getState().set(data.user, data.accessToken);
         return true;
-      } catch {
-        useSession.getState().clear();
+      } catch (error) {
+        // A network blip or a restarting server must not sign the user out.
+        const rejected = error instanceof ApiError && (error.status === 401 || error.status === 403);
+        if (rejected || useSession.getState().status !== 'authenticated') useSession.getState().clear();
         return false;
       } finally {
         refreshing = null;

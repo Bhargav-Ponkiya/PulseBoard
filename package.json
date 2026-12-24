@@ -17,16 +17,17 @@
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
     "typecheck": "tsc --noEmit -p apps/runtime/tsconfig.app.json && tsc --noEmit -p tsconfig.spec.json",
-    "lint": "eslint \"{apps,libs,scripts}/**/*.ts\" --max-warnings 0",
-    "lint:fix": "eslint \"{apps,libs,scripts}/**/*.ts\" --fix",
-    "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\" \"scripts/**/*.ts\"",
-    "format:check": "prettier --check \"apps/**/*.ts\" \"libs/**/*.ts\" \"scripts/**/*.ts\"",
+    "lint": "eslint \"{apps,libs,scripts,test}/**/*.ts\" --max-warnings 0",
+    "lint:fix": "eslint \"{apps,libs,scripts,test}/**/*.ts\" --fix",
+    "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\" \"scripts/**/*.ts\" \"test/**/*.ts\"",
+    "format:check": "prettier --check \"apps/**/*.ts\" \"libs/**/*.ts\" \"scripts/**/*.ts\" \"test/**/*.ts\"",
     "test": "jest --selectProjects unit",
     "test:integration": "jest --selectProjects integration --runInBand",
     "test:cov": "jest --selectProjects unit --coverage",
     "db:migrate": "typeorm-ts-node-commonjs migration:run -d libs/database/src/data-source.ts",
     "demo:reset": "ts-node -r tsconfig-paths/register scripts/demo-reset.ts",
-    "keepalive": "ts-node -r tsconfig-paths/register scripts/keepalive.ts"
+    "keepalive": "ts-node -r tsconfig-paths/register scripts/keepalive.ts",
+    "e2e:backend": "ts-node -T -r tsconfig-paths/register test/e2e/serve.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.70",

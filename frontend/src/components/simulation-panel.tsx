@@ -33,12 +33,22 @@ const STEPS: Step[] = [
   { key: 'commit', label: 'Bad commit pushed', detail: () => '"checkout: apply member discount before tax"' },
   { key: 'errors', label: 'Errors streaming in', detail: (r) => `${r.errors} of ${r.ticket.errorsToSend} error logs received over the live stream` },
   { key: 'alert', label: 'Alert fired once', detail: (r) => `threshold: ${r.ticket.threshold} errors in 60 s` },
-  { key: 'suppressed', label: 'Duplicate alerts suppressed', detail: (r) => `${r.suppressed} suppressed, 1 notification sent` },
+  { key: 'suppressed', label: 'Duplicate alerts suppressed', detail: (r) => `${r.suppressed} folded into the one open incident` },
   { key: 'evidence', label: 'Evidence collected', detail: () => 'error groups, stack traces and affected files' },
   { key: 'commits', label: 'Suspect commit identified', detail: () => 'scored by timing, touched files and keywords' },
   { key: 'similar', label: 'Similar past incidents found', detail: () => 'vector search over past error signatures' },
   { key: 'rca', label: 'Root-cause report written', detail: (r) => (r.rcaFailed ? 'AI unavailable: evidence is complete, report can be retried' : 'evidence-cited, with a confidence level') },
 ];
+
+const MAX_RUN_MS = 90_000;
+
+/**
+ * The simulator's "finished" can overtake the last logs, which are still in the
+ * pipeline, so completion is judged by what has actually arrived.
+ */
+function isComplete(run: RunState): boolean {
+  return Boolean(run.marks.rca) && run.finished && run.errors >= run.ticket.errorsToSend && run.suppressed >= run.ticket.expectedSuppressed;
+}
 
 /** Runs the demo simulation and narrates each pipeline stage as it really happens. */
 export function SimulationPanel() {
@@ -50,8 +60,8 @@ export function SimulationPanel() {
   const runRef = useRef<RunState | null>(null);
   runRef.current = run;
 
-  // Done only when the report is in and every simulated log has been sent.
-  const done = Boolean(run?.marks.rca && run.finished);
+  // The time limit frees the button if the live stream dropped mid-run.
+  const done = Boolean(run && (isComplete(run) || now - run.startedAt > MAX_RUN_MS));
   useEffect(() => {
     if (!run || done) return;
     const t = setInterval(() => setNow(Date.now()), 100);
@@ -64,7 +74,7 @@ export function SimulationPanel() {
 
   useLiveEvent((event: LiveEvent) => {
     const current = runRef.current;
-    if (!current || current.finished) return;
+    if (!current || isComplete(current)) return;
     switch (event.type) {
       case 'SIMULATION':
         if (event.stage === 'commit_pushed') mark('commit');
@@ -79,7 +89,7 @@ export function SimulationPanel() {
         if (event.service === current.ticket.service) mark('alert', { incidentId: event.incidentId });
         break;
       case 'ALERT_SUPPRESSED':
-        if (event.service === current.ticket.service) mark('suppressed', { suppressed: event.suppressedCount });
+        if (event.service === current.ticket.service) mark('suppressed', { suppressed: Math.max(current.suppressed, event.suppressedCount) });
         break;
       case 'INCIDENT_UPDATED':
         if (current.incidentId && event.incidentId !== current.incidentId) break;

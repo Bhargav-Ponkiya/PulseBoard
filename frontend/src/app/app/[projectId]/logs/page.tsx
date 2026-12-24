@@ -163,7 +163,7 @@ function StreamTab({ projectId }: { projectId: string }) {
                 <div>
                   <dt className="text-ink-3">Metadata</dt>
                   <dd>
-                    <pre className="scrollbar-thin mt-1 max-h-72 overflow-auto rounded-md border border-line bg-canvas p-3 text-ink-2">{JSON.stringify(selected.metadata, null, 2)}</pre>
+                    <pre tabIndex={0} role="region" aria-label="Log metadata" className="scrollbar-thin mt-1 max-h-72 overflow-auto rounded-md border border-line bg-canvas p-3 text-ink-2">{JSON.stringify(selected.metadata, null, 2)}</pre>
                   </dd>
                 </div>
               )}

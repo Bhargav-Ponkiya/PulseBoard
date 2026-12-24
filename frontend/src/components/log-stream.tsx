@@ -14,7 +14,7 @@ export const levelStyles: Record<LogLevel, string> = {
 /** Terminal-style log lines. Newest first. */
 export function LogStream({ logs, highlight, onSelect, className }: { logs: LogLine[]; highlight?: Set<string>; onSelect?: (log: LogLine) => void; className?: string }) {
   return (
-    <ul className={cn('scrollbar-thin divide-y divide-line/60 overflow-y-auto font-mono text-xs', className)} aria-label="Log lines">
+    <ul tabIndex={0} className={cn('scrollbar-thin divide-y divide-line/60 overflow-y-auto font-mono text-xs', className)} aria-label="Log lines">
       {logs.map((log) => {
         const content = (
           <>
