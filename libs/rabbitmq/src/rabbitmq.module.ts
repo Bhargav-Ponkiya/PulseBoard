@@ -4,7 +4,9 @@ import {
 } from '@golevelup/nestjs-rabbitmq';
 import { DynamicModule, Global, Module, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { ERROR_REPORTER } from '@app/common';
 import { EventPublisher } from './event-publisher.service';
+import { SelfReporter } from './self-reporter.service';
 import { MessageProcessor } from './message-processor.service';
 import {
   DLQ_QUEUE,
@@ -103,8 +105,13 @@ export class RabbitMQModule implements OnModuleInit {
     return {
       module: RabbitMQModule,
       imports: [amqp],
-      providers: [EventPublisher, MessageProcessor],
-      exports: [amqp, EventPublisher, MessageProcessor],
+      providers: [
+        EventPublisher,
+        MessageProcessor,
+        SelfReporter,
+        { provide: ERROR_REPORTER, useExisting: SelfReporter },
+      ],
+      exports: [amqp, EventPublisher, MessageProcessor, ERROR_REPORTER],
     };
   }
 

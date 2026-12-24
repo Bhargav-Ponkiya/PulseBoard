@@ -20,6 +20,7 @@ import {
   RETRY_BACKOFF_MS,
   WORK_QUEUE_OPTIONS,
 } from './rabbitmq.constants';
+import { SelfReporter } from './self-reporter.service';
 
 const ATTEMPT_HEADER = 'x-attempt';
 
@@ -69,7 +70,10 @@ export type ProcessOutcome = 'processed' | 'retry_scheduled' | 'dead_lettered';
 export class MessageProcessor {
   private readonly logger = new Logger(MessageProcessor.name);
 
-  constructor(private readonly amqp: AmqpConnection) {}
+  constructor(
+    private readonly amqp: AmqpConnection,
+    private readonly self: SelfReporter,
+  ) {}
 
   /** Validates, runs and (on failure) retries or dead-letters one delivery. */
   async process<T extends EventType>(
@@ -142,6 +146,7 @@ export class MessageProcessor {
     this.logger.error(
       `${queue.name}: message dead-lettered after ${attempt} attempt(s): ${reason}`,
     );
+    this.self.reportDeadLetter(queue.name, reason, raw);
     await this.amqp.publish(EXCHANGES.DLX, DLQ_ROUTING_KEY, raw ?? null, {
       persistent: true,
       messageId: original?.messageId,

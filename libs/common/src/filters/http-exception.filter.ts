@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { getCorrelationId } from '../correlation/correlation';
+import { errorMessage } from '../errors/error-message';
 import { ApiErrorResponse } from '../interfaces/api-response.interface';
 
 function getErrorCode(status: number, defaultCode: string): string {
@@ -25,9 +26,17 @@ function getErrorCode(status: number, defaultCode: string): string {
   return codes[status] ?? defaultCode;
 }
 
+/** Receives unexpected server errors, e.g. to record them in PulseBoard itself. */
+export interface ErrorReporter {
+  report(message: string, stack?: string): void;
+}
+export const ERROR_REPORTER = Symbol('ERROR_REPORTER');
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
+
+  constructor(private readonly reporter?: ErrorReporter) {}
 
   /** Converts any thrown value into the standard error envelope. */
   catch(exception: unknown, host: ArgumentsHost): void {
@@ -78,6 +87,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (status >= 500) {
       this.logger.error(
         `${request.method} ${request.url} — ${exception instanceof Error ? exception.message : message}`,
+        exception instanceof Error ? exception.stack : undefined,
+      );
+    }
+    // 503s are deliberate (paused demo, readiness probes); only bugs are reported.
+    if (!(exception instanceof HttpException)) {
+      this.reporter?.report(
+        `${request.method} ${request.path} failed: ${errorMessage(exception)}`,
         exception instanceof Error ? exception.stack : undefined,
       );
     }

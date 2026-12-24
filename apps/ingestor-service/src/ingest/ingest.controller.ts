@@ -5,6 +5,7 @@ import {
   HttpStatus,
   Post,
   Req,
+  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -45,6 +46,11 @@ export class IngestController {
     correlationId: string | undefined;
   }> {
     const project = this.projectOf(req);
+    // Fail fast: a publish during an outage would hang until the broker returns.
+    if (!this.publisher.isConnected())
+      throw new ServiceUnavailableException(
+        'The message queue is unavailable. Nothing was stored; retry in a few seconds.',
+      );
     await this.limiter.consume(
       `ingest:req:${project.id}`,
       this.config.get<number>('INGEST_RATE_PER_MINUTE') ?? 600,

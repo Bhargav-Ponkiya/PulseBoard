@@ -4,7 +4,11 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger as PinoLogger } from 'nestjs-pino';
 import { CorrelationMiddleware } from '../correlation/correlation.middleware';
-import { HttpExceptionFilter } from '../filters/http-exception.filter';
+import {
+  ERROR_REPORTER,
+  ErrorReporter,
+  HttpExceptionFilter,
+} from '../filters/http-exception.filter';
 import { ResponseInterceptor } from '../interceptors/response.interceptor';
 
 export interface BootstrapOptions {
@@ -67,7 +71,11 @@ export async function bootstrapService(
       transformOptions: { enableImplicitConversion: false },
     }),
   );
-  app.useGlobalFilters(new HttpExceptionFilter());
+  app.useGlobalFilters(
+    new HttpExceptionFilter(
+      app.get<ErrorReporter>(ERROR_REPORTER, { strict: false }),
+    ),
+  );
   app.useGlobalInterceptors(new ResponseInterceptor());
   if (options.configure) await options.configure(app);
 

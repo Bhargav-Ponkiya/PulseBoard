@@ -27,6 +27,11 @@ export class EventPublisher {
     this.serviceName = serviceName;
   }
 
+  /** Service name stamped on published envelopes. */
+  get source(): string {
+    return this.serviceName;
+  }
+
   /**
    * Publishes a persistent event and waits for the broker's confirm. The
    * correlation id defaults to the one of the current request or message.

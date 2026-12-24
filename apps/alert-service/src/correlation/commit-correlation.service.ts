@@ -74,7 +74,9 @@ export class CommitCorrelationService {
     const result: SuspectCommit[] = [];
     for (const [index, item] of ranked.entries()) {
       let commit = item.commit;
-      if (commit.files.length === 0 && project.githubRepo && !project.isDemo) {
+      // Push webhooks list the changed files but never their diffs.
+      const hasDiff = commit.files.some((f) => f.patch);
+      if (!hasDiff && project.githubRepo && !project.isDemo) {
         const detail = await this.github.getCommit(
           project.githubRepo,
           commit.sha,
