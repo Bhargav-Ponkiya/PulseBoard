@@ -113,8 +113,8 @@ export class LogsConsumer {
 /** True when a bulk insert failed only because some documents already existed (redelivery). */
 function isOnlyDuplicateKeyErrors(error: unknown): boolean {
   if (!(error instanceof mongo.MongoBulkWriteError)) return false;
-  const writeErrors = Array.isArray(error.writeErrors)
-    ? error.writeErrors
-    : [error.writeErrors];
+  const writeErrors: mongo.WriteError[] = Array.isArray(error.writeErrors)
+    ? (error.writeErrors as mongo.WriteError[])
+    : [error.writeErrors as mongo.WriteError];
   return writeErrors.length > 0 && writeErrors.every((e) => e.code === 11000);
 }

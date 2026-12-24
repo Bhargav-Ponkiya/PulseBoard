@@ -21,6 +21,7 @@ import {
   LivePublisher,
   RateLimiter,
   REDIS_CLIENT,
+  errorMessage,
 } from '@app/common';
 import { fingerprintMessage, normalizeMessage } from '@app/contracts';
 import {
@@ -280,9 +281,7 @@ export class DemoService implements OnApplicationBootstrap {
         await this.reset('scheduler');
       }
     } catch (error) {
-      this.logger.error(
-        `Demo seed failed: ${error instanceof Error ? error.message : error}`,
-      );
+      this.logger.error(`Demo seed failed: ${errorMessage(error)}`);
     }
   }
 
@@ -444,7 +443,7 @@ export class DemoService implements OnApplicationBootstrap {
       });
     } catch (error) {
       this.logger.error(
-        `Simulation ${simulationId} failed: ${error instanceof Error ? error.message : error}`,
+        `Simulation ${simulationId} failed: ${errorMessage(error)}`,
       );
     } finally {
       await this.redis.del(LOCK_KEY);

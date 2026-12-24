@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommitFile } from '@app/database';
+import { errorMessage } from '@app/common';
 
 export interface GithubCommit {
   sha: string;
@@ -108,9 +109,7 @@ export class GithubClient {
       }
       return (await response.json()) as T;
     } catch (error) {
-      this.logger.warn(
-        `GitHub request failed: ${error instanceof Error ? error.message : error}`,
-      );
+      this.logger.warn(`GitHub request failed: ${errorMessage(error)}`);
       return null;
     }
   }

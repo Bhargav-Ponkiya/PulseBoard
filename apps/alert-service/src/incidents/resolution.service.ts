@@ -8,7 +8,12 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import Redis from 'ioredis';
 import { Repository } from 'typeorm';
-import { AlertGate, LivePublisher, REDIS_CLIENT } from '@app/common';
+import {
+  AlertGate,
+  LivePublisher,
+  REDIS_CLIENT,
+  errorMessage,
+} from '@app/common';
 import { EventEnvelope } from '@app/contracts';
 import { Incident, IncidentStatus } from '@app/database';
 import { SimilarityService } from '../correlation/similarity.service';
@@ -57,9 +62,7 @@ export class ResolutionService
         .getMany();
       for (const incident of open) this.active.track(incident);
     } catch (error) {
-      this.logger.warn(
-        `Could not load open incidents: ${error instanceof Error ? error.message : error}`,
-      );
+      this.logger.warn(`Could not load open incidents: ${errorMessage(error)}`);
     }
     this.timer = setInterval(
       () => void this.checkQuietPeriods(),
@@ -194,7 +197,7 @@ export class ResolutionService
         );
       } catch (error) {
         this.logger.warn(
-          `Quiet-period check failed for ${tracked.id}: ${error instanceof Error ? error.message : error}`,
+          `Quiet-period check failed for ${tracked.id}: ${errorMessage(error)}`,
         );
       }
     }

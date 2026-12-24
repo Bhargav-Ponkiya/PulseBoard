@@ -136,14 +136,17 @@ export class MessageProcessor {
     attempt: number,
   ): Promise<void> {
     const reason = this.describe(error);
+    const original = amqpMsg?.properties as
+      | { messageId?: string; correlationId?: string; type?: string }
+      | undefined;
     this.logger.error(
       `${queue.name}: message dead-lettered after ${attempt} attempt(s): ${reason}`,
     );
     await this.amqp.publish(EXCHANGES.DLX, DLQ_ROUTING_KEY, raw ?? null, {
       persistent: true,
-      messageId: amqpMsg?.properties.messageId,
-      correlationId: amqpMsg?.properties.correlationId,
-      type: amqpMsg?.properties.type,
+      messageId: original?.messageId,
+      correlationId: original?.correlationId,
+      type: original?.type,
       headers: {
         ...(amqpMsg?.properties.headers ?? {}),
         'x-original-queue': queue.name,

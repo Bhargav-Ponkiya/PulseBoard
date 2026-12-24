@@ -29,7 +29,7 @@ export class IngestorHealthChecks implements OnModuleInit {
     this.registry.register('redis', async () => {
       await this.redis.ping();
     });
-    this.registry.register('rabbitmq', async () => {
+    this.registry.register('rabbitmq', () => {
       if (!this.publisher.isConnected()) throw new Error('not connected');
     });
   }

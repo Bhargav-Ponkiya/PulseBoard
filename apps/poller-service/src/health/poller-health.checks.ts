@@ -18,10 +18,10 @@ export class PollerHealthChecks implements OnModuleInit {
     this.registry.register('redis', async () => {
       await this.redis.ping();
     });
-    this.registry.register('rabbitmq', async () => {
+    this.registry.register('rabbitmq', () => {
       if (!this.publisher.isConnected()) throw new Error('not connected');
     });
-    this.registry.register('monitors-loaded', async () => {
+    this.registry.register('monitors-loaded', () => {
       if (!this.scheduler.isSynced())
         throw new Error('monitor list not loaded from the API gateway yet');
     });

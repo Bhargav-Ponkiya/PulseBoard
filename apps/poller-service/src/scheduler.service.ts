@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { MonitorConfig, monitorConfigSchema } from '@app/contracts';
 import { PollerService } from './poller.service';
+import { errorMessage } from '@app/common';
 
 interface ActiveMonitorsResponse {
   success: boolean;
@@ -118,7 +119,7 @@ export class SchedulerService
       await this.poller.check(monitor);
     } catch (error) {
       this.logger.error(
-        `Check for ${monitor.name} failed to publish: ${error instanceof Error ? error.message : error}`,
+        `Check for ${monitor.name} failed to publish: ${errorMessage(error)}`,
       );
     } finally {
       this.inFlight.delete(monitorId);
@@ -178,9 +179,7 @@ export class SchedulerService
       this.logger.log(`Synced ${incoming.size} active monitor(s)`);
       return true;
     } catch (error) {
-      this.logger.warn(
-        `Monitor sync failed: ${error instanceof Error ? error.message : error}`,
-      );
+      this.logger.warn(`Monitor sync failed: ${errorMessage(error)}`);
       return false;
     }
   }

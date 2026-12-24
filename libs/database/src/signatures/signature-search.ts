@@ -6,6 +6,7 @@ import {
   ERROR_SIGNATURE_VECTOR_INDEX,
   ErrorSignature,
 } from '../schemas/error-signature.schema';
+import { errorMessage } from '@app/common';
 
 const logger = new Logger('SignatureSearch');
 
@@ -88,7 +89,7 @@ export async function ensureSignatureVectorIndex(
   } catch (error) {
     vectorIndexAvailable = false;
     logger.warn(
-      `Vector search index unavailable (${error instanceof Error ? error.message : error}); using cosine fallback`,
+      `Vector search index unavailable (${errorMessage(error)}); using cosine fallback`,
     );
     return false;
   }
@@ -145,7 +146,7 @@ export async function findSimilarSignatures(
       };
     } catch (error) {
       logger.warn(
-        `$vectorSearch failed (${error instanceof Error ? error.message : error}); using cosine fallback`,
+        `$vectorSearch failed (${errorMessage(error)}); using cosine fallback`,
       );
     }
   }

@@ -9,6 +9,7 @@ import { AnyBulkWriteOperation, Connection, Model } from 'mongoose';
 import { AiService } from '@app/ai';
 import { normalizeMessage } from '@app/contracts';
 import { ensureSignatureVectorIndex, ErrorSignature } from '@app/database';
+import { errorMessage } from '@app/common';
 
 export interface ErrorLogForSignature {
   service: string;
@@ -162,9 +163,7 @@ export class SignatureService
         this.queue.push({ projectId: s.projectId, fingerprint: s.fingerprint });
       await this.drain();
     } catch (error) {
-      this.logger.warn(
-        `Embedding backfill failed: ${error instanceof Error ? error.message : error}`,
-      );
+      this.logger.warn(`Embedding backfill failed: ${errorMessage(error)}`);
     }
   }
 }

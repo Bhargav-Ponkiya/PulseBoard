@@ -141,7 +141,7 @@ export class LogsService {
       items,
       nextCursor:
         rows.length > limit ? rows[limit - 1].timestamp.toISOString() : null,
-      services: (services as string[]).sort(),
+      services: services.sort(),
     };
   }
 

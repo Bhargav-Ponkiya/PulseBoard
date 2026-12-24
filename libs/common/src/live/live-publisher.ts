@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 import { liveChannel, LiveEvent } from '@app/contracts';
+import { errorMessage } from '../errors/error-message';
 import { REDIS_CLIENT } from '../redis/redis.module';
 
 /**
@@ -19,9 +20,7 @@ export class LivePublisher {
     try {
       await this.redis.publish(liveChannel(projectId), JSON.stringify(event));
     } catch (error) {
-      this.logger.warn(
-        `Live publish failed: ${error instanceof Error ? error.message : error}`,
-      );
+      this.logger.warn(`Live publish failed: ${errorMessage(error)}`);
     }
   }
 }

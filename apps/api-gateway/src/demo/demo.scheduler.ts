@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { DemoService } from './demo.service';
+import { errorMessage } from '@app/common';
 
 /**
  * Resets the demo every day at 04:00 UTC while the service is awake. When the
@@ -24,9 +25,7 @@ export class DemoScheduler {
     try {
       await this.demo.reset('daily-schedule');
     } catch (error) {
-      this.logger.error(
-        `Daily demo reset failed: ${error instanceof Error ? error.message : error}`,
-      );
+      this.logger.error(`Daily demo reset failed: ${errorMessage(error)}`);
     }
   }
 }
