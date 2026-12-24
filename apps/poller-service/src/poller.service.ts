@@ -2,8 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosError } from 'axios';
 import { randomUUID } from 'crypto';
-import { AlertGate, createSafeLookup, runWithCorrelation } from '@app/common';
-import { MonitorConfig } from '@app/contracts';
+import {
+  AlertGate,
+  assertPublicRedirect,
+  createSafeLookup,
+  runWithCorrelation,
+  UnsafeUrlError,
+} from '@app/common';
+import { EventInput, MonitorConfig } from '@app/contracts';
 import { EventPublisher } from '@app/rabbitmq';
 
 export interface CheckResult {
@@ -25,15 +31,16 @@ export class PollerService {
     { status: 'UP' | 'DOWN' | 'PENDING'; failures: number }
   >();
   private readonly lookup: ReturnType<typeof createSafeLookup>;
+  private readonly allowPrivate: boolean;
 
   constructor(
     private readonly publisher: EventPublisher,
     private readonly gate: AlertGate,
     config: ConfigService,
   ) {
-    this.lookup = createSafeLookup(
-      config.get<boolean>('ALLOW_PRIVATE_MONITOR_TARGETS') === true,
-    );
+    this.allowPrivate =
+      config.get<boolean>('ALLOW_PRIVATE_MONITOR_TARGETS') === true;
+    this.lookup = createSafeLookup(this.allowPrivate);
   }
 
   /** Seeds the in-memory state from the database status so restarts do not re-alert. */
@@ -74,12 +81,14 @@ export class PollerService {
   private async probe(monitor: MonitorConfig): Promise<CheckResult> {
     const started = performance.now();
     try {
+      this.assertAllowedHost(monitor.url);
       const response = await axios.get(monitor.url, {
         timeout: monitor.timeoutMs,
         maxRedirects: 3,
         validateStatus: () => true,
         responseType: 'stream',
         lookup: this.lookup,
+        beforeRedirect: this.allowPrivate ? undefined : assertPublicRedirect,
         headers: { 'User-Agent': 'PulseBoard-Monitor/2.0 (+uptime check)' },
       });
       // Only the status matters; do not download the body.
@@ -102,7 +111,8 @@ export class PollerService {
           ? (error.code ?? 'REQUEST_FAILED')
           : 'REQUEST_FAILED';
       const errorCode =
-        error instanceof Error && error.name === 'UnsafeUrlError'
+        error instanceof UnsafeUrlError ||
+        (error instanceof AxiosError && error.cause instanceof UnsafeUrlError)
           ? 'BLOCKED_PRIVATE_ADDRESS'
           : code;
       return {
@@ -112,6 +122,12 @@ export class PollerService {
         errorCode: errorCode.slice(0, 64),
       };
     }
+  }
+
+  /** Literal-IP targets skip DNS, so they are checked before connecting. */
+  private assertAllowedHost(rawUrl: string): void {
+    if (!this.allowPrivate)
+      assertPublicRedirect({ hostname: new URL(rawUrl).hostname });
   }
 
   private async applyTransition(
@@ -156,8 +172,7 @@ export class PollerService {
       this.logger.warn(
         `Monitor ${monitor.name} is down (${result.errorCode}); opening incident`,
       );
-      await this.publisher.publish(
-        'incident.triggered',
+      await this.publishTrigger(
         {
           projectId: monitor.projectId,
           service: monitor.service,
@@ -173,7 +188,7 @@ export class PollerService {
             errorCode: result.errorCode,
           },
         },
-        { id: candidateId },
+        candidateId,
       );
     } else if (decision.triggerEventId) {
       await this.publisher.publish('incident.alert_suppressed', {
@@ -184,6 +199,19 @@ export class PollerService {
         source: 'monitor',
         at: new Date(),
       });
+    }
+  }
+
+  /** Publishes the trigger; frees the gate if that fails, so the next check alerts again. */
+  private async publishTrigger(
+    payload: EventInput<'incident.triggered'>,
+    id: string,
+  ): Promise<void> {
+    try {
+      await this.publisher.publish('incident.triggered', payload, { id });
+    } catch (error) {
+      await this.gate.release(payload.projectId, payload.service);
+      throw error;
     }
   }
 }

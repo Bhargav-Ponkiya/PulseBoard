@@ -55,10 +55,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
         details = resp.message;
       } else if (typeof resp.message === 'string') {
         message = resp.message;
+      } else if (status === 503 && Array.isArray(resp.checks)) {
+        message = 'One or more dependencies are unavailable';
+        details = resp;
       }
-    } else if (exception instanceof Error) {
-      message = exception.message;
     }
+    // Unexpected errors keep the generic message: their text can reveal hosts,
+    // queries or file paths. The correlation id links the client to the logs.
+    const correlationId = getCorrelationId();
 
     const errorResponse: ApiErrorResponse = {
       success: false,
@@ -66,13 +70,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
         code: getErrorCode(status, 'UNKNOWN'),
         message,
         ...(details !== undefined ? { details } : {}),
+        ...(status >= 500 && correlationId ? { correlationId } : {}),
       },
       timestamp: new Date().toISOString(),
     };
 
     if (status >= 500) {
       this.logger.error(
-        `${request.method} ${request.url} — ${message}`,
+        `${request.method} ${request.url} — ${exception instanceof Error ? exception.message : message}`,
         exception instanceof Error ? exception.stack : undefined,
       );
     }

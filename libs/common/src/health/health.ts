@@ -4,12 +4,15 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   Module,
   DynamicModule,
 } from '@nestjs/common';
 import { Public } from '../decorators/public.decorator';
+import { errorMessage } from '../errors/error-message';
 
-export type DependencyCheck = () => Promise<void>;
+/** Throws (or rejects) when the dependency is not usable. */
+export type DependencyCheck = () => void | Promise<void>;
 
 export interface DependencyStatus {
   name: string;
@@ -34,6 +37,7 @@ export interface HealthOptions {
 /** Registry each service fills with its dependency checks (Postgres, Mongo, Redis, RabbitMQ). */
 @Injectable()
 export class HealthRegistry {
+  private readonly logger = new Logger(HealthRegistry.name);
   private readonly checks = new Map<string, DependencyCheck>();
   private service = 'unknown';
   private readonly startedAt = Date.now();
@@ -66,11 +70,13 @@ export class HealthRegistry {
             ]);
             return { name, ok: true, latencyMs: Date.now() - started };
           } catch (error) {
+            // Health output is public: driver errors can contain hostnames.
+            this.logger.warn(`Check ${name} failed: ${errorMessage(error)}`);
             return {
               name,
               ok: false,
               latencyMs: Date.now() - started,
-              error: error instanceof Error ? error.message : String(error),
+              error: 'unavailable',
             };
           }
         },

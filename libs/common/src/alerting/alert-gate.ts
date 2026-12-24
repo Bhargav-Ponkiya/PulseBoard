@@ -55,12 +55,31 @@ export class AlertGate {
     alerts = 1,
   ): Promise<GateDecision> {
     return evaluateGate(
-      this.redis as unknown as AlertGateStore,
+      this.redis,
       projectId,
       service,
       candidateEventId,
       alerts,
     );
+  }
+
+  /**
+   * Decision for an alert whose first attempt already claimed the gate but may
+   * have stopped before publishing. Null when this trigger does not hold it.
+   */
+  async resume(
+    projectId: string,
+    service: string,
+    triggerEventId: string,
+  ): Promise<GateDecision | null> {
+    const keys = alertGateKeys(projectId, service);
+    if ((await this.redis.get(keys.active)) !== triggerEventId) return null;
+    const suppressed = await this.redis.get(keys.suppressed);
+    return {
+      opened: true,
+      triggerEventId,
+      suppressedCount: Number(suppressed ?? 0),
+    };
   }
 
   /** Releases the gate when the incident resolves, so the next failure alerts again. */

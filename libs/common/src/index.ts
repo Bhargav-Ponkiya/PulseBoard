@@ -1,4 +1,5 @@
 export { CommonModule } from './common.module';
+export { errorMessage } from './errors/error-message';
 export { CurrentUser } from './decorators/current-user.decorator';
 export { Public } from './decorators/public.decorator';
 export { JwtGuard } from './guards/jwt.guard';
@@ -39,6 +40,7 @@ export {
   UnsafeUrlError,
   assertPublicHttpUrl,
   createSafeLookup,
+  assertPublicRedirect,
   isPrivateAddress,
 } from './security/url-guard';
 export {
