@@ -38,10 +38,16 @@ export default function OverviewPage() {
     if (initialLogs.data) setTail(initialLogs.data.items);
   }, [initialLogs.data]);
 
+  // Throttled, not debounced: a debounce would never fire while errors keep
+  // coming, which is exactly when the health summary has to be right.
   const scheduleReload = (): void => {
-    clearTimeout(reloadTimer.current);
-    reloadTimer.current = setTimeout(() => void overview.reload(), 800);
+    if (reloadTimer.current) return;
+    reloadTimer.current = setTimeout(() => {
+      reloadTimer.current = undefined;
+      void overview.reload();
+    }, 800);
   };
+  useEffect(() => () => clearTimeout(reloadTimer.current), []);
 
   useLiveEvent((event) => {
     if (event.type === 'LOGS') {

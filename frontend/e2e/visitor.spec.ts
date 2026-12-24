@@ -8,6 +8,9 @@ test('a visitor watches an incident happen and reads its root cause within 60 s'
   await expect(page.getByText('Live', { exact: true }).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Simulate an incident' }).click();
+  // The summary turns red while errors are still streaming, not afterwards.
+  await expect(page.getByText('1 active incident')).toBeVisible();
+  await expect(page.getByText('The incident is ready to read.')).toHaveCount(0);
   await expect(page.getByText('17 of 17 error logs received')).toBeVisible({ timeout: 40_000 });
   await expect(page.getByText('12 folded into the one open incident')).toBeVisible();
   await expect(page.getByText('The incident is ready to read.')).toBeVisible();
@@ -16,6 +19,7 @@ test('a visitor watches an incident happen and reads its root cause within 60 s'
   await expect(page.getByText('Root-cause report').first()).toBeVisible();
   await expect(page.getByText('checkout: apply member discount before tax').first()).toBeVisible();
   await expect(page.getByText('1 raised · 12 suppressed')).toBeVisible();
+  await expect(page.locator('dt', { hasText: 'Errors' }).locator('..')).toContainText('17');
   // The demo is shared, so visitors cannot change its incidents.
   await expect(page.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
   expect(Date.now() - started).toBeLessThan(60_000);

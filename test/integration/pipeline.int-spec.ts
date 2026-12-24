@@ -95,7 +95,7 @@ describe('incident pipeline on real infrastructure', () => {
     expect(incident.topSuspect?.sha).toBe(sha);
     await waitFor('suppressed count', async () => {
       const i = await incidentFor('checkout')();
-      return i?.suppressedCount === 3; // 8 errors, threshold 5: 1 alert + 3 duplicates
+      return i?.suppressedCount === 3 && i.errorCount === 8; // 8 errors, threshold 5: 1 alert + 3 duplicates
     });
     expect(await listIncidents(owner)).toHaveLength(1);
   });

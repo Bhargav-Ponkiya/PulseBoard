@@ -37,6 +37,10 @@ interface PgDriverError {
  * Exactly-once effect: the trigger event id is unique in Postgres, and a
  * partial unique index allows one unresolved incident per project + service.
  */
+/** SQL that only ever raises the error count: two handlers update it concurrently. */
+const atLeast = (count: number): string =>
+  `GREATEST("errorCount", ${Math.trunc(count)})`;
+
 @Injectable()
 export class IncidentPipeline {
   private readonly logger = new Logger(IncidentPipeline.name);
@@ -91,7 +95,7 @@ export class IncidentPipeline {
     );
     await this.incidents.update(
       { id: incident.id },
-      { evidence, errorCount: incident.errorCount },
+      { evidence, errorCount: () => atLeast(incident.errorCount) },
     );
     await this.timeline.add(
       incident.id,
@@ -218,7 +222,17 @@ export class IncidentPipeline {
       return;
     }
     if (suppressedCount <= incident.suppressedCount) return;
-    await this.incidents.update({ id: incident.id }, { suppressedCount });
+    // For error rates, every error past the threshold is one suppressed alert,
+    // so the two together are the errors seen so far.
+    const project =
+      incident.source === 'error_rate'
+        ? await this.projects.findOneBy({ id: projectId })
+        : null;
+    const errors = project ? project.alertErrorThreshold + suppressedCount : 0;
+    await this.incidents.update(
+      { id: incident.id },
+      { suppressedCount, errorCount: () => atLeast(errors) },
+    );
     await this.live.publish(projectId, {
       type: 'ALERT_SUPPRESSED',
       incidentId: incident.id,

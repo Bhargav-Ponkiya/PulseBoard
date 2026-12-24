@@ -282,6 +282,7 @@ export interface IncidentView {
   id: string;
   service: string;
   status: string;
+  errorCount: number;
   suppressedCount: number;
   rcaStatus: string;
   rcaConfidence: string | null;
