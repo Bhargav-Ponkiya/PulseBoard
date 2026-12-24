@@ -26,5 +26,5 @@ COPY --from=build /app/dist/app ./dist
 COPY package.json ./
 USER node
 EXPOSE 3001
-# Node runs as PID 1 and handles SIGTERM itself: consumers drain before exit.
+# Node is PID 1 and handles SIGTERM itself; see graceful-shutdown.ts.
 CMD ["node", "dist/main.js"]

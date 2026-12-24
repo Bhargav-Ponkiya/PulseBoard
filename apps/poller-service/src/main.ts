@@ -1,3 +1,8 @@
+import { closeOnSignal } from '@app/common';
 import { bootstrapPoller } from './bootstrap';
 
-void bootstrapPoller();
+async function main(): Promise<void> {
+  closeOnSignal([{ name: 'poller-service', app: await bootstrapPoller() }]);
+}
+
+void main();

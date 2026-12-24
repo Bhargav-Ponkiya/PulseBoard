@@ -148,14 +148,18 @@ export class Runtime {
     return Date.now() - started;
   }
 
-  /** Stops the process: SIGKILL simulates a crash, SIGTERM a deploy. */
-  async stop(signal: 'SIGKILL' | 'SIGTERM' = 'SIGTERM'): Promise<void> {
+  /** Stops the process and returns its exit code: SIGKILL simulates a crash, SIGTERM a deploy. */
+  async stop(
+    signal: 'SIGKILL' | 'SIGTERM' = 'SIGTERM',
+  ): Promise<number | null> {
     const child = this.child;
     this.child = null;
-    if (!child || child.exitCode !== null) return;
-    const exited = new Promise((resolve) => child.once('exit', resolve));
+    if (!child || child.exitCode !== null) return child?.exitCode ?? null;
+    const exited = new Promise<number | null>((resolve) =>
+      child.once('exit', resolve),
+    );
     child.kill(signal);
-    await exited;
+    return exited;
   }
 }
 

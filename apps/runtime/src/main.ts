@@ -1,7 +1,8 @@
-import { Logger, Module } from '@nestjs/common';
+import { INestApplication, Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { z } from 'zod';
+import { closeOnSignal } from '@app/common';
 import { validateEnv } from '@app/config';
 import { runMigrations } from '@app/database';
 import { bootstrapAlert } from '../../alert-service/src/bootstrap';
@@ -59,12 +60,14 @@ async function main(): Promise<void> {
 
   const started = Date.now();
   const timings: Record<string, number> = {};
+  const running: Array<{ name: string; app: INestApplication }> = [];
   const time = async (
     name: string,
-    start: () => Promise<unknown>,
+    start: () => Promise<INestApplication>,
   ): Promise<void> => {
     const t = Date.now();
-    await start();
+    // Last started, first stopped: the gateway stops accepting work before the consumers go.
+    running.unshift({ name, app: await start() });
     timings[name] = Date.now() - t;
   };
   // Consumers first, the public gateway last: when the port opens, the pipeline is ready.
@@ -76,6 +79,7 @@ async function main(): Promise<void> {
     bootstrapPoller(ports.poller, '127.0.0.1'),
   );
   await time('api-gateway', () => bootstrapGateway(ports.gateway, '0.0.0.0'));
+  closeOnSignal(running);
   logger.log(
     `All services up in ${Date.now() - started} ms ${JSON.stringify(timings)}`,
   );

@@ -70,3 +70,4 @@ export { IS_PUBLIC_KEY } from './decorators/public.decorator';
 export type { AuthUser } from './interfaces/auth-user.interface';
 export { LivePublisher } from './live/live-publisher';
 export { visitorIpMiddleware } from './rate-limit/visitor-ip.middleware';
+export { closeOnSignal } from './bootstrap/graceful-shutdown';

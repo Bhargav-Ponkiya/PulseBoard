@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   OnApplicationShutdown,
+  OnModuleDestroy,
   Param,
   ParseUUIDPipe,
   Query,
@@ -33,7 +34,7 @@ const MAX_STREAM_MS = 30 * 60_000;
  * one browser is watching it.
  */
 @Injectable()
-export class LiveHub implements OnApplicationShutdown {
+export class LiveHub implements OnModuleDestroy, OnApplicationShutdown {
   private readonly logger = new Logger(LiveHub.name);
   private subscriber: Redis | null = null;
   private readonly listeners = new Map<
@@ -41,7 +42,20 @@ export class LiveHub implements OnApplicationShutdown {
     Set<(message: string) => void>
   >();
 
+  private readonly streams = new Set<Response>();
+
   constructor(private readonly config: ConfigService) {}
+
+  /** Tracks an open stream so shutdown can end it. */
+  track(res: Response): void {
+    this.streams.add(res);
+    res.on('close', () => this.streams.delete(res));
+  }
+
+  /** Ends open streams first: the HTTP server waits for them before it closes. Browsers reconnect. */
+  onModuleDestroy(): void {
+    for (const res of this.streams) res.end();
+  }
 
   private connection(): Redis {
     if (!this.subscriber) {
@@ -154,6 +168,7 @@ export class LiveController {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
+    this.hub.track(res);
     res.write(`retry: 3000\n\n`);
     res.write(`event: ready\ndata: {"projectId":"${projectId}"}\n\n`);
 

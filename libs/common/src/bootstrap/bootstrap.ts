@@ -24,8 +24,8 @@ export interface BootstrapOptions {
 
 /**
  * Creates and starts one PulseBoard service with the shared production
- * settings: structured logs, validation, error envelope, graceful shutdown
- * (in-flight messages finish and connections close on SIGTERM).
+ * settings: structured logs, validation and the error envelope. The caller
+ * decides how it stops; see `closeOnSignal`.
  */
 export async function bootstrapService(
   module: Type<unknown>,
@@ -69,7 +69,6 @@ export async function bootstrapService(
   );
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ResponseInterceptor());
-  app.enableShutdownHooks();
   if (options.configure) await options.configure(app);
 
   const port =

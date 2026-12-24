@@ -1,3 +1,8 @@
+import { closeOnSignal } from '@app/common';
 import { bootstrapIngestor } from './bootstrap';
 
-void bootstrapIngestor();
+async function main(): Promise<void> {
+  closeOnSignal([{ name: 'ingestor-service', app: await bootstrapIngestor() }]);
+}
+
+void main();

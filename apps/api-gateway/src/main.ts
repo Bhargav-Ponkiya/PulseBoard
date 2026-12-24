@@ -1,3 +1,8 @@
+import { closeOnSignal } from '@app/common';
 import { bootstrapGateway } from './bootstrap';
 
-void bootstrapGateway();
+async function main(): Promise<void> {
+  closeOnSignal([{ name: 'api-gateway', app: await bootstrapGateway() }]);
+}
+
+void main();

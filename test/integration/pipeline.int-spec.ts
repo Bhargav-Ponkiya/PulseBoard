@@ -6,6 +6,7 @@ import {
   triggerIdFor,
 } from '../../apps/ingestor-service/src/signals/error-rate.evaluator';
 import {
+  API,
   createWorkspace,
   http,
   IncidentView,
@@ -280,4 +281,24 @@ describe('incident pipeline on real infrastructure', () => {
     );
     expect(incidents).toHaveLength(1);
   });
+
+  // Windows cannot deliver SIGTERM to a child process.
+  (process.platform === 'win32' ? it.skip : it)(
+    'exits cleanly on SIGTERM while a dashboard is streaming',
+    async () => {
+      const live = `/projects/${owner.projectId}/live`;
+      const { token } = (
+        await http<{ token: string }>('GET', `${live}/token`, {
+          token: owner.token,
+        })
+      ).body;
+      const stream = await fetch(`${API}${live}/stream?token=${token}`);
+      const reader = stream.body!.getReader();
+      expect((await reader.read()).done).toBe(false);
+
+      const started = Date.now();
+      expect(await runtime.stop('SIGTERM')).toBe(0);
+      expect(Date.now() - started).toBeLessThan(10_000);
+    },
+  );
 });
