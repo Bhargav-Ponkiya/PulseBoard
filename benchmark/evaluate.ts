@@ -3,6 +3,7 @@ import {
   CandidateCommit,
   scoreCommits,
 } from '../apps/alert-service/src/correlation/commit-correlation';
+import { BACKGROUND_COMMITS } from './cases/background';
 import { BenchmarkCase, BenchmarkCommit } from './types';
 
 export const INCIDENT_AT = new Date('2026-01-15T12:00:00Z');
@@ -53,11 +54,17 @@ export function toCandidate(
   };
 }
 
+/** The commits of a case and the ordinary work around them. */
+export function commitsOf(item: BenchmarkCase): BenchmarkCommit[] {
+  if (item.commits.length === 0) return [];
+  return [...item.commits, ...BACKGROUND_COMMITS];
+}
+
 /** Runs the production ranking on one case. */
 export function rankCase(item: BenchmarkCase): CaseResult {
   const ranked = scoreCommits(
     INCIDENT_AT,
-    item.commits.map((c) => toCandidate(item, c)),
+    commitsOf(item).map((c) => toCandidate(item, c)),
     item.errors.map((e) => ({ message: e.message, stack: e.stack })),
   );
   return {
