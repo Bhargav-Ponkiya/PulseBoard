@@ -11,7 +11,8 @@
     "apps/**/*.ts",
     "libs/**/*.ts",
     "scripts/**/*.ts",
-    "test/**/*.ts"
+    "test/**/*.ts",
+    "benchmark/**/*.ts"
   ],
   "exclude": [
     "node_modules",
