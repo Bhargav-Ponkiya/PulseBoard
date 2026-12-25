@@ -31,14 +31,16 @@ Later pushes to `main` deploy only when CI passes. If you have the older four-se
 | `GEMINI_API_KEY` | you | Reports and embeddings |
 | `FRONTEND_URL` | blueprint | Website origin, for CORS and links in notifications. Change it in `render.yaml` for your own copy; comma-separate several |
 | `PROXY_SECRET` | Render | Generated. Needed on Vercel too: it proves which visitor and country a request comes from. Without it all visitors share one rate limit and AI is off for everyone |
-| `JWT_SECRET`, `JWT_REFRESH_SECRET`, `ENCRYPTION_KEY`, `INTERNAL_SECRET` | Render | Generated. Changing `ENCRYPTION_KEY` makes stored webhook secrets unreadable |
+| `JWT_SECRET`, `JWT_REFRESH_SECRET`, `ENCRYPTION_KEY`, `INTERNAL_SECRET` | Render | Generated. Changing `ENCRYPTION_KEY` makes stored webhook secrets unreadable and stops every MCP token |
 | `PORT`, `API_GATEWAY_URL`, `INGEST_PROXY_TARGET`, `SERVICE_HEALTH_URLS` | blueprint | Loopback wiring between the four services |
 | `DEMO_ENABLED` | blueprint | `false` pauses the public demo and says so |
 | `COOKIE_SECURE`, `TRUST_PROXY`, `LOG_LEVEL` | blueprint | Production settings |
 
 Optional: `GROQ_API_KEY` (fallback model), `GITHUB_TOKEN` (diffs from private repositories), `SELF_PROJECT_ID` (send PulseBoard's own errors to one of its projects), `PUBLIC_API_URL` (only outside Render, which provides it), and limits such as `AI_RCA_DAILY_LIMIT`, `AI_DEMO_RCA_DAILY_LIMIT` and `DEMO_SIMULATIONS_PER_IP_PER_HOUR`. Every variable, with its default, is in [`libs/config/src/env.ts`](libs/config/src/env.ts); a missing or invalid one stops startup with its name.
 
-**Region gate.** Google's [terms](https://ai.google.dev/gemini-api/terms) don't allow the free Gemini plan for users in the EEA, UK or Switzerland, or outside its [available regions](https://ai.google.dev/gemini-api/docs/available-regions). Vercel tells the API each visitor's country, and no model is called for restricted or unknown ones. Background work follows the project owner's latest sign-in. Set `REGION_GATE=false` only on a paid Gemini plan.
+**Region gate.** Google's [terms](https://ai.google.dev/gemini-api/terms) don't allow the free Gemini plan for users in the EEA, UK or Switzerland, or outside its [available regions](https://ai.google.dev/gemini-api/docs/available-regions). Vercel tells the API each visitor's country, and no model is called for restricted or unknown ones. Background work and MCP requests follow the project owner's latest sign-in. Set `REGION_GATE=false` only on a paid Gemini plan.
+
+**MCP.** `/mcp` and `/mcp/demo` need no settings. They are called on the Render address directly. The limit of 60 requests a minute, per token or per demo visitor, is kept in memory, so it costs no Redis commands; with several instances each allows the full limit.
 
 ## 3. Vercel
 

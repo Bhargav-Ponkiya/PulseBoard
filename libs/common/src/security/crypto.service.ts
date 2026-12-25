@@ -80,6 +80,32 @@ export class CryptoService {
     ]).toString('utf8');
   }
 
+  /**
+   * Generates a random token that ends in a signature only this server can make,
+   * so {@link isSignedToken} can turn away made-up ones without a database query.
+   */
+  generateSignedToken(prefix: string): string {
+    const random = randomBytes(24).toString('base64url');
+    return `${prefix}${random}${this.tokenSignature(prefix, random)}`;
+  }
+
+  /** Whether a token came from {@link generateSignedToken} with this prefix. It may since have been revoked. */
+  isSignedToken(prefix: string, token: string): boolean {
+    if (!token.startsWith(prefix)) return false;
+    const random = token.slice(prefix.length, prefix.length + 32);
+    return safeEqual(
+      token.slice(prefix.length + 32),
+      this.tokenSignature(prefix, random),
+    );
+  }
+
+  private tokenSignature(prefix: string, random: string): string {
+    return createHmac('sha256', this.key)
+      .update(`${prefix}${random}`)
+      .digest('base64url')
+      .slice(0, 11);
+  }
+
   /** Generates a URL-safe random token with the given prefix, e.g. `pb_live_…`. */
   generateToken(prefix: string, bytes = 24): string {
     return `${prefix}${randomBytes(bytes).toString('base64url')}`;

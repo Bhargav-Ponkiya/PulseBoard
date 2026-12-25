@@ -167,11 +167,18 @@ export class DemoService implements OnApplicationBootstrap {
       3600,
       'Too many demo sessions from this network. Try again later.',
     );
+    const { user, projectId } = await this.workspace();
+    return { ...(await this.auth.demoSession(user)), projectId };
+  }
+
+  /** The shared demo account and its project, or a 503 while the demo is paused. */
+  async workspace(): Promise<{ user: User; projectId: string }> {
+    this.assertEnabled();
     const projectId = await this.demoProjectId();
     const user = await this.users.findOneOrFail({
       where: { email: DEMO_USER.email },
     });
-    return { ...(await this.auth.demoSession(user)), projectId };
+    return { user, projectId };
   }
 
   /** Starts a simulated incident in the demo workspace (one at a time, rate-limited). */

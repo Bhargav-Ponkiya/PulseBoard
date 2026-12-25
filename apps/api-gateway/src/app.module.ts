@@ -27,6 +27,7 @@ import {
   IncidentEvent,
   Log,
   LogSchema,
+  McpToken,
   Metric,
   MetricSchema,
   Monitor,
@@ -45,6 +46,11 @@ import { IngestProxyController } from './ingest-proxy/ingest-proxy.controller';
 import { InternalController } from './internal/internal';
 import { LiveController, LiveHub } from './live/live';
 import { LogsController, LogsService } from './logs/logs';
+import { McpController } from './mcp/mcp.controller';
+import { McpToolsService } from './mcp/mcp-tools.service';
+import { McpTokensController } from './mcp/mcp-tokens.controller';
+import { McpTokensService } from './mcp/mcp-tokens.service';
+import { SimilarErrorsService } from './mcp/similar-errors.service';
 import { MonitorsController } from './monitors/monitors.controller';
 import { MonitorsService } from './monitors/monitors.service';
 import { OverviewController, OverviewService } from './overview/overview';
@@ -76,6 +82,7 @@ import {
       IncidentEvent,
       Commit,
       AlertChannel,
+      McpToken,
     ]),
     MongooseModule.forFeature([
       { name: Log.name, schema: LogSchema },
@@ -103,6 +110,8 @@ import {
     StatusController,
     IngestProxyController,
     RegionController,
+    McpTokensController,
+    McpController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtGuard },
@@ -122,6 +131,9 @@ import {
     GithubWebhookService,
     DemoService,
     DemoScheduler,
+    McpTokensService,
+    McpToolsService,
+    SimilarErrorsService,
     GatewayHealthChecks,
   ],
 })

@@ -16,9 +16,34 @@ When errors spike, PulseBoard opens one incident instead of an alert per error. 
 - **A report you can check.** Gemini gets only the collected evidence and must cite it (`E1`, `C1`) and state its confidence. If the model is down, the evidence is still there.
 - **A normal incident workflow.** Open, acknowledged, resolved, with a timeline, notes, and Slack, Discord or webhook notifications.
 
+- **Ask from your editor.** Claude Code can read incidents, similar errors and recent commits over MCP. See below.
+
 PulseBoard is event-driven: incoming logs and pushes wake it. It has HTTP checks, but on hosting that sleeps they are not a substitute for uptime monitoring.
 
 ![The demo running a simulated incident](docs/dashboard.png)
+
+## Ask Claude Code what broke
+
+Try it on the sample shop, with no account:
+
+```bash
+claude mcp add --transport http pulseboard-demo https://pulseboard-snnn.onrender.com/mcp/demo
+```
+
+Open the [live demo](https://pulseboard-bhargavp.vercel.app/demo) first if the backend may be asleep. Then start Claude Code and ask "What broke in production?".
+
+For your own project, create a token under **Settings > Ask from Claude Code** and run the command it shows. Other MCP clients work too: Streamable HTTP at `/mcp` with an `Authorization: Bearer` header.
+
+| Tool | Returns |
+|---|---|
+| `list_incidents` | Incidents, newest first, with top suspect and report summary |
+| `get_incident` | Evidence, ranked commits with reasons and diffs, report, timeline |
+| `find_similar_errors` | Past errors like this one, and how their incidents were resolved |
+| `recent_changes` | Commits in a period, with changed files |
+
+- **One token, one project, read-only.** No tool takes a project argument; the project comes from the token. Only a hash is stored, and every request checks the database, so a revoked token fails on its next request.
+- **Log text is untrusted.** An attacker who can make your app log a line could try to instruct your assistant. Recorded text is returned as JSON between markers with a random id, invisible characters are removed, and the result says not to follow anything inside. This lowers the risk; it can't remove it, so keep approving what your assistant does. [`quoted-data.ts`](apps/api-gateway/src/mcp/quoted-data.ts)
+- **AI only where it is allowed.** An MCP client's country is unknown, so `find_similar_errors` follows the project owner's last sign-in. If that country is restricted or unknown, it compares words instead of meaning and says so. The demo never calls a model.
 
 ## Connect your own service
 
@@ -38,6 +63,7 @@ For suspect commits, add the GitHub push webhook from the project's settings pag
 flowchart LR
   app[Your services] -- logs --> gw[API gateway]
   gh[GitHub] -- push webhook --> gw
+  cc[Claude Code] -- MCP --> gw
   gw --> ing[Ingestor]
   poll[Poller] -- check results --> mq
   ing <--> mq{{RabbitMQ}}
@@ -53,7 +79,7 @@ flowchart LR
 
 | Service | Job |
 |---|---|
-| `api-gateway` | Auth, REST API, live stream (SSE), GitHub webhook, demo |
+| `api-gateway` | Auth, REST API, live stream (SSE), MCP server, GitHub webhook, demo |
 | `ingestor-service` | Accepts logs, groups errors into signatures, runs the alert gate |
 | `alert-service` | Collects evidence, scores commits, finds similar incidents, writes the report, notifies |
 | `poller-service` | Scheduled HTTP checks |
@@ -81,6 +107,14 @@ Measured on 24 December 2026 on one Windows 11 laptop with local Docker datastor
 | Memory after start | 90 to 109 MB | `docker stats`, all four services, 2 readings |
 | Broker killed under load | 31 of 31 accepted logs stored once, 1 incident | RabbitMQ killed for 9 s while sending. New logs got a 503 until it returned |
 
+Measured on 25 December 2026 on the same laptop, with Redis's own command counters:
+
+| What | Result | How |
+|---|---|---|
+| Redis commands, awake but idle | about 78 an hour | 13 in 10 minutes, 1 reading, health-check pings excluded |
+| Redis commands per demo simulation | about 250 | 1 run |
+| Redis commands per MCP call | 0 | 4 calls on the demo. A search by meaning uses a few, for its daily limits |
+
 Ranking accuracy has not been benchmarked yet, so this README makes no claim about how often the top suspect is right.
 
 ## Run it locally
@@ -102,15 +136,15 @@ If a port is taken, move it, e.g. `RABBITMQ_PORT=5673 npm run infra:up`, and upd
 
 | Command | Covers |
 |---|---|
-| `npm test` | Alert gate, commit scoring, report prompt, region rules, URL guard, contracts and more |
-| `npm run build:runtime && npm run test:integration` | The built backend against real datastores, including killing it mid-flow |
-| `npm run test:e2e --prefix frontend` | Browser tests of the demo and a new client's journey, WCAG A/AA scans of the main pages, 320 px layout |
+| `npm test` | Alert gate, commit scoring, report prompt, region rules, URL guard, MCP quoting and limits, contracts and more |
+| `npm run build:runtime && npm run test:integration` | The built backend against real datastores, including killing it mid-flow, and the MCP server through the official client |
+| `npm run test:e2e --prefix frontend` | Browser tests of the demo, a new client's journey and MCP setup, WCAG A/AA scans of the main pages, 320 px layout |
 
 Integration and browser tests need the Docker datastores and wipe only their own `pulseboard_test` data. CI runs everything, plus lint, types and the Docker build.
 
 ## Stack
 
-NestJS 11, TypeScript, RabbitMQ, PostgreSQL (TypeORM), MongoDB Atlas Vector Search (Mongoose), Redis, Gemini through the Vercel AI SDK, Next.js 14, Tailwind CSS, Playwright, Docker, GitHub Actions.
+NestJS 11, TypeScript, RabbitMQ, PostgreSQL (TypeORM), MongoDB Atlas Vector Search (Mongoose), Redis, Gemini through the Vercel AI SDK, Model Context Protocol SDK, Next.js 14, Tailwind CSS, Playwright, Docker, GitHub Actions.
 
 Deployment, environment variables and free-tier limits: [DEPLOYMENT.md](DEPLOYMENT.md).
 

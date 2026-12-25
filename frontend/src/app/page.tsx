@@ -1,6 +1,7 @@
 import { ArrowRight, BellOff, GitCommit, Github, History, Layers, ScrollText, Sparkles, Workflow } from 'lucide-react';
 import Link from 'next/link';
 import { Logo } from '@/components/logo';
+import { McpDemoCommand } from '@/components/mcp-demo-command';
 import { ButtonLink } from '@/components/ui';
 import { WakePing } from '@/components/wake-ping';
 
@@ -83,7 +84,7 @@ const STEPS = [
 ];
 
 const ARCH = [
-  { name: 'API gateway', detail: 'Auth, REST API, live stream (SSE), GitHub webhook, demo' },
+  { name: 'API gateway', detail: 'Auth, REST API, live stream (SSE), MCP server, GitHub webhook, demo' },
   { name: 'Poller', detail: 'Scheduled HTTP checks with debounce' },
   { name: 'Ingestor', detail: 'Log ingestion, error signatures, alert gate' },
   { name: 'Alert service', detail: 'Correlation, similarity search, AI report, notifications' },
@@ -170,6 +171,19 @@ export default function LandingPage() {
                 </li>
               ))}
             </ol>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 pt-20 sm:px-8" aria-labelledby="mcp-title">
+          <div className="grid gap-8 lg:grid-cols-2 lg:items-center [&>*]:min-w-0">
+            <div>
+              <p className="eyebrow">In your editor</p>
+              <h2 id="mcp-title" className="mt-3 font-display text-3xl font-semibold tracking-tight">Ask Claude Code what broke.</h2>
+              <p className="mt-4 text-sm leading-relaxed text-ink-2">
+                One command gives Claude Code read-only access to incidents, similar errors and recent commits. Ask “What broke in production?” and it answers with the incident, the suspect commit and the evidence. Try it on the sample shop, without an account.
+              </p>
+            </div>
+            <McpDemoCommand />
           </div>
         </section>
 

@@ -14,7 +14,8 @@ Read [README.md](README.md) for the architecture and [DEPLOYMENT.md](DEPLOYMENT.
 8. Every service method has a one-line doc comment.
 9. Never log or return a secret, or send internal error text to a client.
 10. Every model call goes through `AiService` with the region verdict of the person it is for: `RegionGate.forRequest` in a request, `AiRegionService` in background work. Changing the demo's error or commit means renewing its saved report and vectors (a unit test fails until then).
-11. UUID primary keys, and `async`/`await` throughout.
+11. An MCP tool is read-only, takes its project from the token (never from an argument), and returns recorded text only through `quotedResult`.
+12. UUID primary keys, and `async`/`await` throughout.
 
 ## Layout
 

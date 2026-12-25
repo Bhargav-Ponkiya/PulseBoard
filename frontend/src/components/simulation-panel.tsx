@@ -40,6 +40,12 @@ const STEPS: Step[] = [
   { key: 'rca', label: 'Root-cause report written', detail: (r, aiOff) => (r.rcaFailed ? 'AI unavailable: evidence is complete' : aiOff ? 'saved from an earlier run, no AI call made' : 'evidence-cited, with a confidence level') },
 ];
 
+/** Records a step once. Every step implies the commit, so a missed commit event can't leave it spinning. */
+function withMark(marks: RunState['marks'], key: StepKey): RunState['marks'] {
+  const now = Date.now();
+  return { ...marks, commit: marks.commit ?? now, [key]: marks[key] ?? now };
+}
+
 const MAX_RUN_MS = 90_000;
 
 /**
@@ -60,6 +66,8 @@ export function SimulationPanel() {
   const [now, setNow] = useState(Date.now());
   const runRef = useRef<RunState | null>(null);
   runRef.current = run;
+  /** Events that overtook the response to the request that started the run; null when not starting. */
+  const early = useRef<LiveEvent[] | null>(null);
 
   // The time limit frees the button if the live stream dropped mid-run.
   const done = Boolean(run && (isComplete(run) || now - run.startedAt > MAX_RUN_MS));
@@ -70,20 +78,21 @@ export function SimulationPanel() {
   }, [run, done]);
 
   const mark = useCallback((key: StepKey, patch: Partial<RunState> = {}) => {
-    setRun((r) => (r ? { ...r, ...patch, marks: r.marks[key] ? r.marks : { ...r.marks, [key]: Date.now() } } : r));
+    setRun((r) => (r ? { ...r, ...patch, marks: withMark(r.marks, key) } : r));
   }, []);
 
-  useLiveEvent((event: LiveEvent) => {
+  const apply = (event: LiveEvent): void => {
     const current = runRef.current;
     if (!current || isComplete(current)) return;
     switch (event.type) {
       case 'SIMULATION':
-        if (event.stage === 'commit_pushed') mark('commit');
+        if (event.simulationId !== current.ticket.simulationId) break;
+        if (event.stage !== 'started') mark('commit');
         if (event.stage === 'finished') setRun((r) => (r ? { ...r, finished: true } : r));
         break;
       case 'LOGS': {
         const errors = event.logs.filter((l) => l.service === current.ticket.service && (l.level === 'error' || l.level === 'fatal')).length;
-        if (errors > 0) setRun((r) => (r ? { ...r, errors: Math.min(r.ticket.errorsToSend, r.errors + errors), marks: r.marks.errors ? r.marks : { ...r.marks, errors: Date.now() } } : r));
+        if (errors > 0) setRun((r) => (r ? { ...r, errors: Math.min(r.ticket.errorsToSend, r.errors + errors), marks: withMark(r.marks, 'errors') } : r));
         break;
       }
       case 'INCIDENT_OPENED':
@@ -103,17 +112,28 @@ export function SimulationPanel() {
       default:
         break;
     }
+  };
+  useLiveEvent((event) => {
+    if (early.current) early.current.push(event);
+    else apply(event);
   });
 
   const start = async (): Promise<void> => {
     setError(null);
     setStarting(true);
+    early.current = [];
     try {
       const ticket = await api<SimulationTicket>('/demo/simulate', { method: 'POST' });
-      setRun({ ticket, startedAt: Date.now(), marks: {}, errors: 0, suppressed: 0, incidentId: null, rcaFailed: false, finished: false });
+      const events = early.current;
+      const first = events.findIndex((e) => e.type === 'SIMULATION' && e.simulationId === ticket.simulationId);
+      const next: RunState = { ticket, startedAt: Date.now(), marks: {}, errors: 0, suppressed: 0, incidentId: null, rcaFailed: false, finished: false };
+      setRun(next);
+      runRef.current = next;
+      events.slice(Math.max(first, 0)).forEach(apply);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not start the simulation.');
     } finally {
+      early.current = null;
       setStarting(false);
     }
   };
@@ -167,6 +187,11 @@ export function SimulationPanel() {
               <Link href={`/app/${project.id}/incidents/${run.incidentId}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-signal hover:underline">
                 Open the incident <ArrowRight className="h-4 w-4" aria-hidden />
               </Link>
+              {done && (
+                <p className="w-full text-xs text-ink-3">
+                  Use Claude Code? <Link href={`/app/${project.id}/settings#claude-code`} className="text-ink-2 underline underline-offset-2 hover:text-ink">Ask it about this incident</Link> with one command, no sign-up.
+                </p>
+              )}
             </div>
           )}
         </div>

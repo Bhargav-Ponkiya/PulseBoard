@@ -4,6 +4,7 @@ import { Bell, Github, KeyRound, Plus, Send, SlidersHorizontal, Trash2 } from 'l
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { PageHeader } from '@/components/app-shell';
+import { McpSection } from '@/components/mcp-section';
 import { useProject } from '@/components/project-context';
 import { commitsSnippet, curlSnippet, nodeSnippet } from '@/components/snippets';
 import { Button, Card, CardHeader, CodeBlock, CopyButton, EmptyState, ErrorState, Field, Input, Notice, Skeleton } from '@/components/ui';
@@ -369,7 +370,9 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Settings" description={readOnly ? 'Read-only in the demo. Create your own workspace to connect a real service.' : 'Connect your service, your repository and where alerts go.'} />
       <div className="space-y-6">
+        {readOnly && <McpSection demo />}
         <ApiKeySection readOnly={readOnly} />
+        {!readOnly && <McpSection demo={false} />}
         <GithubSection readOnly={readOnly} />
         <AlertRuleSection readOnly={readOnly} />
         <ChannelsSection readOnly={readOnly} />

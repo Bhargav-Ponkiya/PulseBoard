@@ -38,6 +38,15 @@ export interface RevealedSecret {
   shownOnce: true;
 }
 
+/** A read-only token for AI assistants; the secret part is shown only when created. */
+export interface McpToken {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
 export type IncidentStatus = 'open' | 'acknowledged' | 'resolved';
 export type Severity = 'critical' | 'major' | 'minor';
 export type RcaStatus = 'pending' | 'ready' | 'failed' | 'skipped';

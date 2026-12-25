@@ -3,6 +3,14 @@ import { STREAM_BASE } from '@/lib/api';
 /** Public ingestion endpoint (the gateway forwards /ingest/* to the ingestor). */
 export const INGEST_URL = `${STREAM_BASE}/ingest`;
 
+/** Connects Claude Code to the public sample project; needs no token. */
+export const MCP_DEMO_COMMAND = `claude mcp add --transport http pulseboard-demo ${STREAM_BASE}/mcp/demo`;
+
+/** Connects Claude Code to one project. The quotes work in bash, zsh, PowerShell and cmd. */
+export function mcpCommand(token: string): string {
+  return `claude mcp add --transport http pulseboard ${STREAM_BASE}/mcp --header "Authorization: Bearer ${token}"`;
+}
+
 export function curlSnippet(apiKey: string): string {
   return `curl -X POST ${INGEST_URL}/logs \\
   -H "Content-Type: application/json" \\

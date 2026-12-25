@@ -7,7 +7,17 @@ test('a visitor watches an incident happen and reads its root cause within 60 s'
   await expect(page.getByRole('heading', { name: 'Acme Shop (demo)' })).toBeVisible();
   await expect(page.getByText('Live', { exact: true }).first()).toBeVisible();
 
+  // A slow answer: the first live events arrive before it, and none may be lost.
+  await page.route('**/api/demo/simulate', async (route) => {
+    const response = await route.fetch();
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await route.fulfill({ response });
+  });
   await page.getByRole('button', { name: 'Simulate an incident' }).click();
+  // The commit comes first, so its step may never still be spinning while later ones are ticked.
+  const steps = page.getByRole('listitem');
+  await expect(steps.filter({ hasText: 'Errors streaming in' }).locator('svg.lucide-check')).toBeVisible();
+  await expect(steps.filter({ hasText: 'Bad commit pushed' }).locator('svg.lucide-check')).toBeVisible({ timeout: 100 });
   // The summary turns red while errors are still streaming, not afterwards.
   await expect(page.getByText('1 active incident')).toBeVisible();
   await expect(page.getByText('The incident is ready to read.')).toHaveCount(0);
