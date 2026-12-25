@@ -4,7 +4,7 @@
 
 When errors spike, PulseBoard opens one incident instead of an alert per error. It ranks the recent commits that could have caused it, finds similar past incidents, and writes a root-cause report that cites its evidence.
 
-**[Open the live demo](https://pulse-board-bhargavp.vercel.app/)**. No sign-up: click **Simulate an incident** and watch it happen. The backend is on free hosting, so the first visit after a quiet spell takes about a minute to wake.
+**[Open the live demo](https://pulseboard-bhargavp.vercel.app/)**. No sign-up: click **Simulate an incident** and watch it happen. The backend is on free hosting, so the first visit after a quiet spell takes about a minute to wake.
 
 ![An incident with its root-cause report, cited evidence and timeline](docs/incident.png)
 
