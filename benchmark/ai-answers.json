@@ -1,0 +1,1022 @@
+{
+  "model": "gemini-flash-lite-latest",
+  "writtenOn": "2026-12-25",
+  "answers": {
+    "T01": {
+      "asked": "456541ea123f",
+      "report": {
+        "summary": "The checkout-api is failing with TypeErrors when calculating shipping rates because address.region is undefined.",
+        "probableCause": "Commit C1 changed quoteShipping in src/shipping/quote.ts to access RATES[address.region.zone], but address.region can be undefined, causing a TypeError when reading the 'zone' property.",
+        "confidence": "high",
+        "confidenceReason": "The error stack trace points directly to line 31 in src/shipping/quote.ts, which was modified in commit C1 14 minutes prior to introduce address.region.zone.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact TypeError reading 'zone' at src/shipping/quote.ts:31:28."
+          },
+          {
+            "ref": "C1",
+            "why": "Introduced the unsafe property access address.region.zone in src/shipping/quote.ts just before the incident."
+          }
+        ],
+        "suspectCommitSha": "5c5660e0d8f2053b94a88b82e6ee6574582b6d70",
+        "immediateFix": "revert C1",
+        "followUps": [
+          "Add defensive checks or optional chaining for address.region when quoting shipping.",
+          "Add test coverage for addresses missing region information."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T02": {
+      "asked": "fe8a0d6974ca",
+      "report": {
+        "summary": "The orders-api is failing with a KeyError for 'customer_email' when listing orders, caused by a recent change that moved customer email into a contact object without updating the serializer.",
+        "probableCause": "Commit C1 changed Order model to nest customer_email inside a contact object, but app/orders/serializers.py line 58 still attempts to access 'customer_email' directly, causing a KeyError.",
+        "confidence": "high",
+        "confidenceReason": "The error stack points directly to app/orders/serializers.py and app/orders/views.py, and commit C1 explicitly modified the customer_email field representation right before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the KeyError for 'customer_email' originating from app/orders/serializers.py line 58."
+          },
+          {
+            "ref": "C1",
+            "why": "Modified customer_email to be nested under contact in app/orders/models.py, matching the missing key."
+          }
+        ],
+        "suspectCommitSha": "8c21c3cdff37d7b3378526542ba2cdd2fcd5651b",
+        "immediateFix": "revert C1 or update app/orders/serializers.py to read from the new contact structure",
+        "followUps": [
+          "Update serializers to match the new nested contact structure",
+          "Add test coverage for order serialization to catch missing fields"
+        ],
+        "severity": "critical"
+      }
+    },
+    "T03": {
+      "asked": "56a9f5973f27",
+      "report": {
+        "summary": "The orders-api service is failing with database errors because a recent migration dropped the 'coupon_code' column while the repository code still tries to query it.",
+        "probableCause": "Commit C1 dropped the column 'coupon_code' from the 'order' table via a migration, but the application code in OrdersRepository still attempts to access it, triggering a QueryFailedError.",
+        "confidence": "high",
+        "confidenceReason": "The error stack points directly to orders.repository.ts attempting to query, and commit C1 explicitly drops the exact column mentioned in the error message right before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact database error indicating 'column order.coupon_code does not exist' originating from orders.repository.ts."
+          },
+          {
+            "ref": "C1",
+            "why": "Contains the database migration diff that drops the 'coupon_code' column from the 'order' table."
+          }
+        ],
+        "suspectCommitSha": "59eb3d131e1dee90458d051fad8c665e8d58eeef",
+        "immediateFix": "Revert C1 or apply a migration to restore the 'coupon_code' column, and update OrdersRepository to remove references to the dropped column if it is truly unused.",
+        "followUps": [
+          "Ensure database migrations are coordinated with application code deployments so columns are not dropped while still in use.",
+          "Add integration tests that run migrations against the repository layer to catch missing columns before deployment."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T04": {
+      "asked": "e9656aa3689c",
+      "report": {
+        "summary": "The media-worker service is failing with Cannot find module 'sharp' because the package was incorrectly moved from dependencies to devDependencies.",
+        "probableCause": "Commit C1 moved 'sharp' from dependencies to devDependencies in package.json, causing production builds running without devDependencies to fail when loading /app/dist/images/resize.js.",
+        "confidence": "high",
+        "confidenceReason": "The error explicitly states Cannot find module 'sharp' required by /app/dist/images/resize.js, and C1 explicitly modified package.json to remove 'sharp' from dependencies and place it in devDependencies shortly before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error 'Error: Cannot find module 'sharp'' originating from '/app/dist/images/resize.js'."
+          },
+          {
+            "ref": "C1",
+            "why": "Shows the change in package.json moving 'sharp' from dependencies to devDependencies."
+          }
+        ],
+        "suspectCommitSha": "1a62c7f1b61fe1b8e77e47af736f56fabb5a04a1",
+        "immediateFix": "revert C1",
+        "followUps": [
+          "Ensure production dependency checks run as part of CI to catch misplaced dependencies.",
+          "Add a test verifying image resizing loads required modules successfully."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T05": {
+      "asked": "1f64eeeee8a8",
+      "report": {
+        "summary": "The auth-api service is failing to start because commit C1 renamed the required environment variable from JWT_SECRET to SESSION_SIGNING_KEY while the runtime environment still provides JWT_SECRET.",
+        "probableCause": "Commit C1 changed readConfig in src/config/env.ts to require 'SESSION_SIGNING_KEY' instead of 'JWT_SECRET', causing the application bootstrap to throw a missing configuration error.",
+        "confidence": "high",
+        "confidenceReason": "The error stack directly points to src/config/env.ts line 19, which was modified by commit C1 to introduce the exact missing environment variable name mentioned in error E1.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact runtime error 'Error: SESSION_SIGNING_KEY is required' originating at src/config/env.ts:19"
+          },
+          {
+            "ref": "C1",
+            "why": "Modified src/config/env.ts to require 'SESSION_SIGNING_KEY' instead of 'JWT_SECRET' right before the incident started"
+          }
+        ],
+        "suspectCommitSha": "390f89553022a4175bb998f4034b2df153211408",
+        "immediateFix": "revert C1 or set the SESSION_SIGNING_KEY environment variable in the deployment environment",
+        "followUps": [
+          "Ensure environment variables are updated in all deployment environments before renaming secret keys in code",
+          "Add configuration validation tests to catch missing environment variables during the build phase"
+        ],
+        "severity": "critical"
+      }
+    },
+    "T06": {
+      "asked": "6e1bec0eddad",
+      "report": {
+        "summary": "The reports-api service is failing with RangeError: Invalid time value when handling monthly reports due to unvalidated custom date ranges.",
+        "probableCause": "Commit C1 introduced new Date parsing for query parameters 'from' and 'to' without validating if they result in valid dates, causing Date.toISOString() to throw a RangeError when invalid time values are passed.",
+        "confidence": "high",
+        "confidenceReason": "The error stack explicitly points to /app/dist/reports/period.js:14:22, which corresponds directly to the changes introduced in src/reports/period.ts by commit C1.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact stack trace throwing RangeError: Invalid time value in periodOf at Date.toISOString."
+          },
+          {
+            "ref": "C1",
+            "why": "Modified src/reports/period.ts to parse 'q.from' and 'q.to' into Dates directly without validation, appearing in the error stack."
+          }
+        ],
+        "suspectCommitSha": "5f17f6e088ca7815c91ba6e07c1b2dde0eb6dbaa",
+        "immediateFix": "revert 5f17f6e088ca7815c91ba6e07c1b2dde0eb6dbaa",
+        "followUps": [
+          "Add input validation for query parameters 'from' and 'to' in periodOf to ensure they yield valid dates before calling Date methods.",
+          "Add unit tests for invalid date inputs in custom ranges."
+        ],
+        "severity": "major"
+      }
+    },
+    "T07": {
+      "asked": "e8f215a2d1b4",
+      "report": {
+        "summary": "The inventory service experienced panics due to a nil pointer dereference when attempting to acquire a lock using an uninitialized s.locks field.",
+        "probableCause": "Commit C1 added a call to s.locks.Acquire(id) in internal/stock/reserve.go, but s.locks is uninitialized (nil receiver 0x0 on *Service), leading to a panic when Reserve is called.",
+        "confidence": "high",
+        "confidenceReason": "The error stack explicitly points to internal/stock/reserve.go line 63, which was modified in C1 to introduce the s.locks.Acquire call, and the receiver address is 0x0.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the panic stack trace pointing directly to /build/internal/stock/reserve.go:63 with a nil receiver."
+          },
+          {
+            "ref": "C1",
+            "why": "Modified internal/stock/reserve.go at line 63 to add the s.locks.Acquire(id) call."
+          }
+        ],
+        "suspectCommitSha": "5311a23d849d2fcb1308ab13e030320e8e61e5f7",
+        "immediateFix": "revert C1",
+        "followUps": [
+          "Ensure the locks field is properly initialized before calling Acquire",
+          "Add unit tests covering stock reservation with locks initialized"
+        ],
+        "severity": "critical"
+      }
+    },
+    "T08": {
+      "asked": "1724662d5229",
+      "report": {
+        "summary": "catalog-api is throwing a TypeError because cached data from Redis is returned as a string rather than an array.",
+        "probableCause": "Commit C1 cached the category tree in Redis as a string using redis.get without JSON parsing, causing categories to be a string instead of an array when calling .map() in src/catalog/tree.ts.",
+        "confidence": "high",
+        "confidenceReason": "The error stack points directly to src/catalog/tree.ts line 24 where categories.map is called, and commit C1 modified that exact file and line to introduce redis caching.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the TypeError: categories.map is not a function at src/catalog/tree.ts:24."
+          },
+          {
+            "ref": "C1",
+            "why": "Modified src/catalog/tree.ts to add redis.get without parsing, causing the type mismatch."
+          }
+        ],
+        "suspectCommitSha": "a4338c84e4d272c833ce79c817a9f822b0da5cdf",
+        "immediateFix": "revert C1",
+        "followUps": [
+          "Ensure cached payloads from Redis are properly parsed using JSON.parse() before use.",
+          "Add integration tests for cached catalog tree responses."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T09": {
+      "asked": "7d9f9f5a576b",
+      "report": {
+        "summary": "billing-api is failing to close invoices because prorating mid-month upgrades results in non-integer totals.",
+        "probableCause": "Commit C1 multiplied the invoice total by a fractional remainingShare, causing assertCents to fail when the result is not an integer.",
+        "confidence": "high",
+        "confidenceReason": "The error stack in E1 directly points to src/billing/invoice.ts at line 112, which is explicitly modified in C1 to introduce the multiplication by remainingShare(now).",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message and stack trace pointing to line 112 in src/billing/invoice.ts."
+          },
+          {
+            "ref": "C1",
+            "why": "Modified src/billing/invoice.ts at line 112 to multiply the total by remainingShare(now), breaking the integer requirement."
+          }
+        ],
+        "suspectCommitSha": "efd86c8c505d5026588c75961617c94a79575aed",
+        "immediateFix": "revert efd86c8c505d5026588c75961617c94a79575aed",
+        "followUps": [
+          "Ensure prorated calculations explicitly round or floor to integer cents before calling assertCents.",
+          "Add unit tests covering mid-month upgrade proration with non-integer outcomes."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T10": {
+      "asked": "208ca78b858f",
+      "report": {
+        "summary": "The search-api is throwing TypeErrors because parseQuery now returns null on blank inputs, but the caller in src/search/search.service.ts attempts to destructure it.",
+        "probableCause": "Commit C1 modified parseQuery to return null when input is blank, but src/search/search.service.ts still attempts to destructure the result without checking for null.",
+        "confidence": "high",
+        "confidenceReason": "The stack trace points directly to src/search/search.service.ts line 142 trying to destructure parseQuery, and commit C1 explicitly changed src/query/parse-query.ts to return null for blank input.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "TypeError showing failure to destructure property 'terms' of 'parseQuery(...)' at src/search/search.service.ts:142:11."
+          },
+          {
+            "ref": "C1",
+            "why": "Introduced the change in src/query/parse-query.ts where parseQuery returns null for blank input."
+          }
+        ],
+        "suspectCommitSha": "9ddc1ff62cc408651563f93596fa51686b2c7304",
+        "immediateFix": "revert 9ddc1ff or update src/search/search.service.ts to handle null returns from parseQuery",
+        "followUps": [
+          "Add null-safety checks in search.service.ts when calling parseQuery",
+          "Add a unit test for blank query inputs in search"
+        ],
+        "severity": "critical"
+      }
+    },
+    "T11": {
+      "asked": "39be765f0dfb",
+      "report": {
+        "summary": "The notifications service is failing because the newly referenced template \"welcome_v2\" cannot be found by the template loader.",
+        "probableCause": "Commit C1 changed the template name in src/welcome/welcome.ts from \"welcome\" to \"welcome_v2\", but the template file itself was not added or deployed, causing loadTemplate to throw a \"not found\" error.",
+        "confidence": "high",
+        "confidenceReason": "The error stack in E1 explicitly points to line 29 of src/welcome/welcome.ts, and commit C1 modified that exact line to use \"welcome_v2\" shortly before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message and stack trace indicating Template \"welcome_v2\" not found at src/welcome/welcome.ts:29."
+          },
+          {
+            "ref": "C1",
+            "why": "Introduced the change in src/welcome/welcome.ts calling \"welcome_v2\" without supplying the template file."
+          }
+        ],
+        "suspectCommitSha": "53b0a795546c05cce5f0b456a12c3cd364b4e69c",
+        "immediateFix": "revert C1",
+        "followUps": [
+          "Ensure template files are added to the templates directory before updating code references.",
+          "Add integration tests to verify template existence during the build or test phase."
+        ],
+        "severity": "major"
+      }
+    },
+    "T12": {
+      "asked": "8f78aad92862",
+      "report": {
+        "summary": "The gateway service experienced a critical outage due to a JavaScript heap out of memory fatal error.",
+        "probableCause": "The evidence does not identify a specific code cause for the out of memory error. Recent commits involve bumping eslint, adding a request ID header, and updating faq text, none of which explain a heap exhaustion.",
+        "confidence": "low",
+        "confidenceReason": "We see the OOM fatal error in the logs, but no error stack or file diff points to the cause. Timing alone is insufficient to blame any recent commit.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the gateway service crashing with JavaScript heap out of memory."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Restart the gateway service or increase the Node.js memory limit if traffic requires it.",
+        "followUps": [
+          "Capture a heap dump on out of memory to analyze memory allocation.",
+          "Review recent traffic patterns for potential payload abuse or memory leaks."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T13": {
+      "asked": "21a8460184b8",
+      "report": {
+        "summary": "Users are experiencing password reset failures because password reset tokens expire almost immediately after generation.",
+        "probableCause": "Commit C1 shortened the password reset token time-to-live (RESET_TTL_SECONDS) from 3600 seconds (1 hour) to 60 seconds, causing valid tokens generated prior to the change or taking slightly over a minute to be marked as expired.",
+        "confidence": "high",
+        "confidenceReason": "The error stack in E1 points directly to verifyReset in src/accounts/reset.ts, and commit C1 modified the TTL constant for password resets in the accounts module just before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message and stack trace indicating password reset token expiration in reset.ts."
+          },
+          {
+            "ref": "C1",
+            "why": "Changed RESET_TTL_SECONDS from 3600 to 60 in src/accounts/constants.ts, directly causing tokens to expire in 1 minute."
+          }
+        ],
+        "suspectCommitSha": "41c751a636f7b818c5449755e0249c3e3118b324",
+        "immediateFix": "revert 41c751a636f7b818c5449755e0249c3e3118b324",
+        "followUps": [
+          "Verify if RESET_TTL_SECONDS needs to be a longer duration or configurable via environment variables.",
+          "Monitor accounts-api error rates following the revert."
+        ],
+        "severity": "major"
+      }
+    },
+    "T14": {
+      "asked": "18f12b7bbd34",
+      "report": {
+        "summary": "Ledger-worker is failing with duplicate key constraint violations when attempting to insert statements.",
+        "probableCause": "Commit C1 changed statement insertion logic to loop over currencies and insert individually for the same period without including currency in the unique statement_period_key constraint or lookup, resulting in duplicate key violations.",
+        "confidence": "high",
+        "confidenceReason": "The error stack directly points to the exact line and file modified by commit C1, which introduced the currency loop.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows duplicate key constraint violation on statement_period_key at src/jobs/statement.job.ts:54:7"
+          },
+          {
+            "ref": "C1",
+            "why": "Modified src/jobs/statement.job.ts around line 54 to insert statements per currency in a loop."
+          }
+        ],
+        "suspectCommitSha": "b42dff48a6a571331bd01c259cbdee65c4e79406",
+        "immediateFix": "revert b42dff48a6a571331bd01c259cbdee65c4e79406",
+        "followUps": [
+          "Ensure unique constraints on statement periods properly account for currency if multi-currency statements are intended.",
+          "Add integration tests for multi-currency statement generation."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T15": {
+      "asked": "7c662c38b290",
+      "report": {
+        "summary": "The payments service is failing with PaymentProviderError 400 because the payment amounts are no longer rounded to whole minor units.",
+        "probableCause": "Commit C2 removed Math.round from toMinorUnits in src/shared/money.ts, causing non-integer amounts to be sent to the payment provider which expects whole numbers.",
+        "confidence": "high",
+        "confidenceReason": "Error E1 indicates the payment provider rejected the amount for not being a whole number of minor units. Commit C2 explicitly changed toMinorUnits to remove rounding, directly matching the error message.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message from the provider stating that the amount must be a whole number of minor units."
+          },
+          {
+            "ref": "C2",
+            "why": "Shows the code change that removed Math.round from toMinorUnits, introducing floating-point amounts."
+          }
+        ],
+        "suspectCommitSha": "b01d31c8d67ceb3eeea98ce621db17a1b87349d1",
+        "immediateFix": "revert b01d31c8d67ceb3eeea98ce621db17a1b87349d1",
+        "followUps": [
+          "Add a unit test to verify that toMinorUnits always returns an integer.",
+          "Check if any invalid transactions were processed during the incident window."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T16": {
+      "asked": "e46783eb85ca",
+      "report": {
+        "summary": "The chat-api service is failing with \"Error: write after end\" caused by attempting to write to closed sockets after the safety check was removed.",
+        "probableCause": "Commit C1 reverted a check that skipped closed sockets (if (this.closed) return;), directly causing writes to occur on closed sockets as shown in the error stack.",
+        "confidence": "high",
+        "confidenceReason": "The error stack points directly to src/chat/socket.ts:66, which is the exact line modified by commit C1 when the closed socket guard was removed.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error \"Error: write after end\" and stack trace involving src/chat/socket.ts:66."
+          },
+          {
+            "ref": "C1",
+            "why": "The commit diff explicitly removes the \"if (this.closed) return;\" check on the line referenced by the error stack."
+          }
+        ],
+        "suspectCommitSha": "c01cc6a52f823e467fd820f32e5f4e6cfb462028",
+        "immediateFix": "revert C1",
+        "followUps": [
+          "Add a unit test covering broadcast attempts on closed sockets to prevent future regressions."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T17": {
+      "asked": "0c7472c61b67",
+      "report": {
+        "summary": "checkout-api is failing with 503 Service Unavailable errors from api.payments.example during payment processing.",
+        "probableCause": "The downstream payments provider api.payments.example is returning 503 Service Unavailable, causing the checkout service to fail when making payment requests.",
+        "confidence": "low",
+        "confidenceReason": "The stack trace points to a downstream provider failure, but there is no evidence identifying the specific root cause of the external 503 error.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows 90 occurrences of 503 Service Unavailable from api.payments.example originating from src/provider/client.ts"
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Check status of api.payments.example and wait for upstream recovery or engage payment provider support.",
+        "followUps": [
+          "Implement circuit breaking and more robust fallback handling for payment provider outages",
+          "Verify if api.payments.example is experiencing an ongoing incident"
+        ],
+        "severity": "critical"
+      }
+    },
+    "T18": {
+      "asked": "b650ef0dd769",
+      "report": {
+        "summary": "The uploads service is failing due to a disk space exhaustion error (ENOSPC) when attempting to write temporary files.",
+        "probableCause": "The persistent volume or disk containing /data/uploads has run out of disk space, preventing any further file writes.",
+        "confidence": "high",
+        "confidenceReason": "The error message explicitly states ENOSPC: no space left on device at the file write operation.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact ENOSPC out of disk space error occurring during saveUpload."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Free up disk space on the host or expand the storage volume for the /data/uploads directory.",
+        "followUps": [
+          "Implement disk usage monitoring and alerts for the uploads storage volume.",
+          "Add a cleanup routine for orphaned temporary files in /data/uploads."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T19": {
+      "asked": "266f68cca871",
+      "report": {
+        "summary": "The orders-api service is failing to connect to the database, resulting in a user-facing outage.",
+        "probableCause": "The evidence does not identify a specific root cause for the database connection refusal (ECONNREFUSED 10.0.3.12:5432).",
+        "confidence": "low",
+        "confidenceReason": "No error stack or message points to code changed in any recent commit, and the only recent commits are unrelated dependency and feature changes.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the recurring database connection refused error on port 5432."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Check database server availability, network connectivity, and security groups for IP 10.0.3.12.",
+        "followUps": [
+          "Verify PostgreSQL database status and connection limits",
+          "Check network policies between orders-api and the database subnet"
+        ],
+        "severity": "critical"
+      }
+    },
+    "T20": {
+      "asked": "a93243b0dc71",
+      "report": {
+        "summary": "The partner-sync service is failing due to an expired TLS certificate when communicating with external partners.",
+        "probableCause": "The TLS certificate used by the partner-sync client has expired, causing all secure connection attempts to fail.",
+        "confidence": "high",
+        "confidenceReason": "The error message explicitly states 'Error: certificate has expired' with a clear stack trace pointing to the TLS connection handler in src/partners/client.ts.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message 'certificate has expired' and the stack trace originating from partner client TLS connection setup."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Renew and update the expired TLS certificate used by the partner-sync client.",
+        "followUps": [
+          "Implement automated certificate expiration monitoring and alerting.",
+          "Document the manual certificate renewal process for the partner-sync service."
+        ],
+        "severity": "critical"
+      }
+    },
+    "T21": {
+      "asked": "2ec8dbc41f9d",
+      "report": {
+        "summary": "Import jobs are failing with a CsvError due to invalid record length on line 4012.",
+        "probableCause": "The evidence does not identify a specific root cause for the malformed CSV data on line 4012, and none of the recent commits correlate with the failure.",
+        "confidence": "low",
+        "confidenceReason": "An error stack points to parsing a CSV file, but no commit diff explains the invalid record length, and timing alone is not proof.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact CsvError and stack trace indicating unexpected column counts during row parsing."
+          },
+          {
+            "ref": "C1",
+            "why": "Modified src/imports/csv.ts shortly before the incident, but the diff only added a progress type definition and did not touch parsing logic."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Inspect the uploaded CSV file causing the import job to fail on line 4012 to ensure it contains the expected 9 columns.",
+        "followUps": [
+          "Validate input CSV file schemas before processing.",
+          "Improve CSV parser error handling to report malformed files cleanly to the user."
+        ],
+        "severity": "major"
+      }
+    },
+    "T22": {
+      "asked": "ccf74216b425",
+      "report": {
+        "summary": "stores-api is returning 429 Too Many Requests errors due to exceeding the daily quota for maps.example.",
+        "probableCause": "The daily quota for the external maps.example service has been exceeded by the geocoding requests originating from src/geo/geocode.ts.",
+        "confidence": "low",
+        "confidenceReason": "The error stack clearly points to geocode usage in src/geo/geocode.ts and stores.controller.ts, but the evidence does not identify a specific code change or root cause for the quota exhaustion.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Error logs show 429 Too Many Requests with daily quota exceeded for maps.example at src/geo/geocode.ts:33:11."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Request a quota increase from the maps.example provider or implement rate limiting/caching for geocode requests in stores-api.",
+        "followUps": [
+          "Implement caching for geocoding results to reduce external API calls",
+          "Add monitoring for maps.example quota usage to alert before exhaustion"
+        ],
+        "severity": "critical"
+      }
+    },
+    "T23": {
+      "asked": "a660ad86e0fa",
+      "report": {
+        "summary": "The feeds service is failing with a SyntaxError because it attempted to parse HTML (starting with '<') as JSON.",
+        "probableCause": "The feed endpoint is receiving HTML instead of JSON (likely an upstream service error, HTML error page, or incorrect endpoint URL), but the exact root cause cannot be definitively identified from the provided evidence.",
+        "confidence": "low",
+        "confidenceReason": "The error stack trace clearly shows where the failure occurs, but there is no evidence identifying why HTML is being returned instead of JSON, and no recent commits touch the feeds codebase.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message and stack trace at src/feeds/read-feed.ts:18:23 where JSON.parse fails on an unexpected '<' token."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Investigate upstream feed dependencies or endpoints to ensure they are returning valid JSON instead of HTML error pages.",
+        "followUps": [
+          "Add response content-type validation in src/feeds/read-feed.ts before attempting JSON parsing.",
+          "Improve error logging to capture the actual response body when a parse error occurs."
+        ],
+        "severity": "major"
+      }
+    },
+    "T24": {
+      "asked": "01c64f8394c4",
+      "report": {
+        "summary": "The thumbnails service is failing with unsupported image format errors during resize operations.",
+        "probableCause": "The evidence does not identify a specific cause for the unsupported image format error.",
+        "confidence": "low",
+        "confidenceReason": "An error stack points to src/thumbs/resize.ts, but no commits or similar incidents explain why unsupported input buffers are arriving.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message and stack trace at src/thumbs/resize.ts:20:9."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Investigate upstream callers to identify and block invalid image formats being sent to the thumbnails service.",
+        "followUps": [
+          "Add input validation to reject unsupported image formats gracefully before resizing.",
+          "Improve error logging to capture the MIME type or source of the invalid input buffers."
+        ],
+        "severity": "major"
+      }
+    },
+    "H01": {
+      "asked": "4aaa861b8827",
+      "report": {
+        "summary": "invoice-service is throwing NullPointerExceptions when calculating totals because missing country tax records return null instead of a default rate.",
+        "probableCause": "Commit C1 replaced the default tax rate fallback with a direct lookup that assumes a TaxRecord is always found, causing a NullPointerException when taxes.find() returns null.",
+        "confidence": "high",
+        "confidenceReason": "The error stack in E1 explicitly points to InvoiceService.java:91, which was modified in C1 to invoke tax.getRate() without a null check.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact NullPointerException at InvoiceService.java:91 when invoking TaxRecord.getRate()."
+          },
+          {
+            "ref": "C1",
+            "why": "The commit diff directly shows the removal of DEFAULT_RATE and the addition of the unsafe tax.getRate() call on line 91."
+          }
+        ],
+        "suspectCommitSha": "17e63b529d7e898dd3071eb4115c488e2ab43ba5",
+        "immediateFix": "revert 17e63b529d7e898dd3071eb4115c488e2ab43ba5",
+        "followUps": [
+          "Add a null check or fallback default rate when taxes.find() returns null.",
+          "Add unit tests for invoices with countries lacking explicit tax records."
+        ],
+        "severity": "critical"
+      }
+    },
+    "H02": {
+      "asked": "cd78b0ce36d5",
+      "report": {
+        "summary": "The scoring service is failing with a ModuleNotFoundError because scoring/tasks/weekly.py tries to import from scoring.utils.dates, which was moved in a recent commit.",
+        "probableCause": "Commit C1 moved date helpers into scoring.common, but left an import in scoring/tasks/weekly.py pointing to the old scoring.utils.dates module, causing a ModuleNotFoundError.",
+        "confidence": "high",
+        "confidenceReason": "The stack trace in E1 points directly to the import of scoring.utils.dates in /srv/scoring/tasks/weekly.py, and commit C1 explicitly modified scoring/utils.dates.py and scoring/common/dates.py.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact ModuleNotFoundError trying to import from scoring.utils.dates."
+          },
+          {
+            "ref": "C1",
+            "why": "Moved date helpers out of scoring.utils.dates, breaking existing imports."
+          }
+        ],
+        "suspectCommitSha": "f6e40799502e970321f8abf02faf8f28102028e7",
+        "immediateFix": "Update the import in scoring/tasks/weekly.py to use scoring.common.dates or revert C1.",
+        "followUps": [
+          "Audit the codebase for any other remaining imports referencing scoring.utils.dates",
+          "Add a CI check or test to catch broken imports before deployment"
+        ],
+        "severity": "critical"
+      }
+    },
+    "H03": {
+      "asked": "69b1dc2b7fc6",
+      "report": {
+        "summary": "The graph service is throwing GraphQLError because a queried field, avatarUrl, was removed from the User type schema.",
+        "probableCause": "Commit C1 removed avatarUrl from src/schema/user.graphql, causing validation failures when clients query that field.",
+        "confidence": "high",
+        "confidenceReason": "The error explicitly points to the missing avatarUrl field on the User type, and commit C1 directly removed avatarUrl from src/schema/user.graphql just 17 minutes before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact GraphQLError stating Cannot query field avatarUrl on type User."
+          },
+          {
+            "ref": "C1",
+            "why": "Changed src/schema/user.graphql by removing avatarUrl from the User type."
+          }
+        ],
+        "suspectCommitSha": "23e014773a5ea02b83abc9a35b09ba6e27a25b7c",
+        "immediateFix": "revert 23e014773a5ea02b83abc9a35b09ba6e27a25b7c",
+        "followUps": [
+          "Verify client queries match the current schema before deploying breaking changes.",
+          "Add schema deprecation policies to avoid sudden breaking changes."
+        ],
+        "severity": "critical"
+      }
+    },
+    "H04": {
+      "asked": "a3162d5e561f",
+      "report": {
+        "summary": "Users are experiencing a critical outage caused by a SyntaxError when parsing session data as JSON.",
+        "probableCause": "Commit C1 changed SessionStore.read in src/session/store.ts to parse raw session data using JSON.parse, which fails on legacy non-JSON session strings.",
+        "confidence": "high",
+        "confidenceReason": "The error stack explicitly points to src/session/store.ts line 29 inside JSON.parse, which was modified by commit C1 nine minutes before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact SyntaxError in JSON.parse originating from src/session/store.ts line 29."
+          },
+          {
+            "ref": "C1",
+            "why": "Modified src/session/store.ts at line 29 to introduce JSON.parse right before the incident."
+          }
+        ],
+        "suspectCommitSha": "a00f4fc5d76ad7b8b591ed141bb56913e2b2258c",
+        "immediateFix": "revert C1",
+        "followUps": [
+          "Add backward compatibility or migration handling for legacy non-JSON session data before parsing.",
+          "Add unit tests for SessionStore handling legacy raw session formats."
+        ],
+        "severity": "critical"
+      }
+    },
+    "H05": {
+      "asked": "70c99b08e23f",
+      "report": {
+        "summary": "The orders-api service is experiencing statement timeout errors when fetching customer order history.",
+        "probableCause": "The evidence does not identify a specific root cause for the database query timeout. None of the recent commits (C1, C2, C3) modify database query logic or explain the timeout error.",
+        "confidence": "low",
+        "confidenceReason": "The error stack points to OrdersRepository.byCustomer timing out, but no cited commits or diffs modify query logic or database indices. Timing alone is insufficient to link any commit to the root cause.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error stack for the statement timeout in OrdersRepository.byCustomer."
+          },
+          {
+            "ref": "C1",
+            "why": "Committed shortly before the incident but only renames a view label, unrelated to database timeouts."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Investigate database performance, active connections, and query execution plans for OrdersRepository.byCustomer.",
+        "followUps": [
+          "Check database slow query logs to identify the unoptimized query causing the statement timeout.",
+          "Add an index or optimize OrdersRepository.byCustomer if necessary."
+        ],
+        "severity": "major"
+      }
+    },
+    "H06": {
+      "asked": "e70e16c99182",
+      "report": {
+        "summary": "The uploads service is experiencing PayloadTooLargeError failures due to incoming request bodies exceeding the configured body parser limit.",
+        "probableCause": "The evidence does not identify a specific root cause or a code change responsible for the request entity too large errors.",
+        "confidence": "low",
+        "confidenceReason": "No commit diff or stack trace explains why the payload size limit was exceeded, and the only recent commits are unrelated frontend styling and dependency bumps.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows PayloadTooLargeError occurring in the body-parser json middleware."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Check request sizes and adjust the body parser limit configuration if larger payloads are now expected.",
+        "followUps": [
+          "Investigate if recent client-side changes are sending larger payloads than intended",
+          "Review body-parser size limit configuration for the uploads service"
+        ],
+        "severity": "major"
+      }
+    },
+    "H07": {
+      "asked": "4e91e268b78b",
+      "report": {
+        "summary": "The signup service is experiencing request timeouts after 30000ms.",
+        "probableCause": "The evidence does not identify a specific root cause for the timeouts.",
+        "confidence": "low",
+        "confidenceReason": "No error stack or message points directly to code changed by recent commits. C1 changed logging and C2 changed eslint, neither of which explain the timeout error stack.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the recurring timeout error in src/http/timeout.ts."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Check downstream dependencies and database load for the signup service to isolate the source of the latency.",
+        "followUps": [
+          "Investigate database query performance during signup requests",
+          "Check network connectivity to external dependencies"
+        ],
+        "severity": "critical"
+      }
+    },
+    "H08": {
+      "asked": "7607593d7ab5",
+      "report": {
+        "summary": "The pricing service is experiencing errors due to a TypeError when executing rule.applies in src/pricing/rules.ts.",
+        "probableCause": "The evidence does not identify a specific cause for why rule.applies is not a function. Recent commits modify currency formatting, eslint, and help files, none of which touch the rules logic or explain the TypeError.",
+        "confidence": "low",
+        "confidenceReason": "The error stack points to src/pricing/rules.ts, but none of the recent commits touch that file or provide direct evidence of the root cause.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the TypeError occurring at src/pricing/rules.ts:37:16 when calling rule.applies."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Investigate recent changes to rules data or definitions loaded in src/pricing/rules.ts to ensure all rule objects implement an applies function.",
+        "followUps": [
+          "Check recent deployments or dynamic rule configurations loaded by the pricing service.",
+          "Add defensive type checking or validation for rule objects in src/pricing/rules.ts."
+        ],
+        "severity": "critical"
+      }
+    },
+    "H09": {
+      "asked": "0d8f33fcc740",
+      "report": {
+        "summary": "Bookings are failing with 'Slot 14:30 is outside opening hours' because local time hours were replaced with UTC hours.",
+        "probableCause": "Commit C1 changed slot hour validation in src/bookings/slots.ts from local time (getHours) to UTC time (getUTCHours), causing incorrect boundary checks for local opening hours.",
+        "confidence": "high",
+        "confidenceReason": "The error stack points directly to assertOpen in src/bookings/slots.ts:58, and commit C1 modified that exact line to use getUTCHours().",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message and stack trace at src/bookings/slots.ts:58"
+          },
+          {
+            "ref": "C1",
+            "why": "Changed getHours() to getUTCHours() at the exact line referenced in the error stack"
+          }
+        ],
+        "suspectCommitSha": "a3202d7f6a3e2dfc897632cf8723a88da0d0a64d",
+        "immediateFix": "revert a3202d7f6a3e2dfc897632cf8723a88da0d0a64d",
+        "followUps": [
+          "Verify whether booking times should be evaluated in local time or UTC and update tests accordingly"
+        ],
+        "severity": "critical"
+      }
+    },
+    "H10": {
+      "asked": "9d98476f7594",
+      "report": {
+        "summary": "The integrations service is failing with a TypeError because got.get is not a function in fetchContacts.",
+        "probableCause": "The evidence does not identify a cause; no commit diff explains the error in got.get.",
+        "confidence": "low",
+        "confidenceReason": "An error occurs at src/crm/contacts.ts but none of the recent commits touch that file or explain the got.get failure.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the TypeError and stack trace pointing to src/crm/contacts.ts:16:25."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Investigate changes to dependencies or usage of the got library in src/crm/contacts.ts.",
+        "followUps": [
+          "Check recent package dependency updates or lockfile changes for the got library.",
+          "Inspect src/crm/contacts.ts around line 16 for incorrect API usage of got."
+        ],
+        "severity": "critical"
+      }
+    },
+    "H11": {
+      "asked": "ab7c41ef1c4f",
+      "report": {
+        "summary": "Storefront is throwing NoMethodError when rendering product pages because a method was renamed from display_price to formatted_price.",
+        "probableCause": "Commit C1 renamed the method `display_price` to `formatted_price` in app/models/product.rb, but app/presenters/product_presenter.rb still calls `display_price`.",
+        "confidence": "high",
+        "confidenceReason": "The error stack trace explicitly points to app/presenters/product_presenter.rb calling `display_price` on Product, and C1 explicitly shows the removal of `display_price` from app/models/product.rb.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows NoMethodError: undefined method `display_price` called from app/presenters/product_presenter.rb:27"
+          },
+          {
+            "ref": "C1",
+            "why": "Renamed `display_price` to `formatted_price` in app/models/product.rb shortly before the incident"
+          }
+        ],
+        "suspectCommitSha": "efe4ccd3bfd1c25d9a6803db504ca162f1e27f11",
+        "immediateFix": "revert C1 or update app/presenters/product_presenter.rb to call `formatted_price` instead of `display_price`",
+        "followUps": [
+          "Ensure presenter specs cover all product pricing presenter methods."
+        ],
+        "severity": "critical"
+      }
+    },
+    "H12": {
+      "asked": "1717299cc112",
+      "report": {
+        "summary": "The mailer service is failing to send emails because the message routing key was changed to an invalid value that yields NO_ROUTE errors from the broker.",
+        "probableCause": "Commit C1 changed the routing key in src/mail/publisher.ts from \"email.send\" to \"mail.outbound\", which is not routed by the message broker, resulting in the NO_ROUTE errors seen in E1.",
+        "confidence": "high",
+        "confidenceReason": "Error stack points directly to the publisher/channel logic and the error message explicitly cites the routing key \"mail.outbound\" which was introduced in commit C1.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message and stack trace indicating a NO_ROUTE return for the routing key \"mail.outbound\"."
+          },
+          {
+            "ref": "C1",
+            "why": "Modified src/mail/publisher.ts to change the routing key constant to \"mail.outbound\" right before the incident."
+          }
+        ],
+        "suspectCommitSha": "99f03916238c2fa310c860671679da9c68e77cf5",
+        "immediateFix": "revert 99f03916238c2fa310c860671679da9c68e77cf5",
+        "followUps": [
+          "Verify broker exchange bindings for outbound mail routing keys before deploying queue name or routing key updates."
+        ],
+        "severity": "critical"
+      }
+    },
+    "H13": {
+      "asked": "e90c45b21cf0",
+      "report": {
+        "summary": "The mailer service is failing to send emails due to a DNS lookup failure (ENOTFOUND) for api.mail.example.",
+        "probableCause": "The evidence does not identify a specific root cause for the DNS failure. The suspect commits do not explain the network or DNS issue.",
+        "confidence": "low",
+        "confidenceReason": "The error stack points to a DNS resolution failure for an external hostname, but no evidence connects this to a specific commit or configuration change.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the DNS resolution error (getaddrinfo ENOTFOUND api.mail.example) occurring in src/mail/client.ts"
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Check DNS resolution and network connectivity from the mailer service containers/hosts to api.mail.example.",
+        "followUps": [
+          "Verify DNS server configuration and external network paths.",
+          "Check if api.mail.example hostname was recently changed or deprecated."
+        ],
+        "severity": "major"
+      }
+    },
+    "H14": {
+      "asked": "0604ea359f96",
+      "report": {
+        "summary": "The weather-widget service is experiencing 401 Unauthorized errors when fetching weather forecasts due to an invalid API key.",
+        "probableCause": "The evidence does not identify a specific root cause for the invalid API key error, as no recent commits modify API key configurations or authentication logic.",
+        "confidence": "low",
+        "confidenceReason": "The error points to an authentication failure in src/weather/forecast.ts, but none of the recent commits touch authentication or API keys. The closest commits modify CSS, units, and eslint, which do not explain the 401 error.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows 70 occurrences of Error: 401 Unauthorized: invalid API key originating from src/weather/forecast.ts and WidgetController."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Check the external weather API provider credentials and verify that the active API key environment variable is valid and not expired.",
+        "followUps": [
+          "Verify the environment variables and secrets configuration for the weather-widget service.",
+          "Check if the upstream weather API provider rotated or revoked the current API key."
+        ],
+        "severity": "critical"
+      }
+    },
+    "H15": {
+      "asked": "df2851291e97",
+      "report": {
+        "summary": "The reports service experienced worker terminations due to out-of-memory (SIGKILL) errors.",
+        "probableCause": "The evidence does not identify a specific root cause for the memory exhaustion.",
+        "confidence": "low",
+        "confidenceReason": "Only an out-of-memory error signal is observed, and none of the recent commits have diffs or files explaining memory growth or allocation issues.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the reports worker was terminated by signal SIGKILL due to out of memory."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Investigate memory usage on the reports worker nodes and consider scaling limits or analyzing heap allocations.",
+        "followUps": [
+          "Profile memory utilization on the reports worker",
+          "Check infrastructure resource quotas"
+        ],
+        "severity": "critical"
+      }
+    },
+    "H16": {
+      "asked": "5abba0383754",
+      "report": {
+        "summary": "The stock service is experiencing database deadlocks during stock reservation operations.",
+        "probableCause": "Database deadlocks occurring in StockRepository.reserve due to concurrent transactions contending for stock rows.",
+        "confidence": "low",
+        "confidenceReason": "The error stack points directly to the stock reservation code, but no specific commit diff explains the introduction of the deadlock.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error stack for QueryFailedError: deadlock detected in StockRepository.reserve."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Investigate concurrent transactions in StockRepository and consider optimizing lock acquisition order or reducing transaction isolation levels.",
+        "followUps": [
+          "Add query logging to identify conflicting transactions during stock reservation.",
+          "Review retry logic for transaction deadlocks in the database layer."
+        ],
+        "severity": "major"
+      }
+    },
+    "H17": {
+      "asked": "8a0685a7539b",
+      "report": {
+        "summary": "The events-api service is failing to save events because the MongoDB database has exceeded its 512 MB storage quota.",
+        "probableCause": "The database storage is completely full (512 MB of 512 MB used), causing MongoDB to reject write operations from EventsService.save.",
+        "confidence": "high",
+        "confidenceReason": "The error message explicitly states a MongoServerError regarding the space quota limit being reached.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact MongoServerError indicating the space quota of 512 MB is fully utilized at src/events/events.service.ts:25:5."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Increase the MongoDB storage quota or purge/archive old event data to free up space.",
+        "followUps": [
+          "Implement disk usage alerts before the quota is fully reached",
+          "Establish a data retention and TTL indexing policy for old events"
+        ],
+        "severity": "critical"
+      }
+    },
+    "H18": {
+      "asked": "a1ac8757f15b",
+      "report": {
+        "summary": "Webhook ingestion is failing with validation errors due to invalid ISO 8601 dates for the \"occurredAt\" field.",
+        "probableCause": "External webhook payloads are sending \"occurredAt\" fields that do not conform to the expected ISO 8601 date format required by src/webhooks/validate.ts.",
+        "confidence": "low",
+        "confidenceReason": "The error stack points directly to the validation logic in src/webhooks/validate.ts, but there is no evidence identifying which commit or external partner caused the invalid payload format.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows ValidationError stating occurredAt must be a valid ISO 8601 date at src/webhooks/validate.ts:19:9"
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Inspect recent webhook payloads to identify which integration or client is sending malformed \"occurredAt\" dates and coordinate a fix with them.",
+        "followUps": [
+          "Add more detailed payload logging to identify the offending webhook source",
+          "Consider making the date parser more resilient if non-standard dates are expected from certain partners"
+        ],
+        "severity": "major"
+      }
+    }
+  }
+}

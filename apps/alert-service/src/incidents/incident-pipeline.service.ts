@@ -12,6 +12,7 @@ import {
   Monitor,
   Project,
   RcaStatus,
+  likelyCause,
 } from '@app/database';
 import { EventPublisher } from '@app/rabbitmq';
 import { CommitCorrelationService } from '../correlation/commit-correlation.service';
@@ -119,6 +120,7 @@ export class IncidentPipeline {
       incident.startedAt,
       evidence,
     );
+    const likely = likelyCause(suspects);
     incident.suspectCommits = suspects;
     await this.incidents.update(
       { id: incident.id },
@@ -127,9 +129,9 @@ export class IncidentPipeline {
     await this.timeline.add(
       incident.id,
       'commits_correlated',
-      suspects.length > 0
-        ? `Top suspect: ${suspects[0].sha.slice(0, 7)} by ${suspects[0].author} (score ${suspects[0].score})`
-        : 'No commit correlates with the errors',
+      likely
+        ? `Likely cause: ${likely.sha.slice(0, 7)} by ${likely.author} (score ${likely.score})`
+        : 'No likely culprit among recent commits',
       { candidates: suspects.length },
     );
     await this.live.publish(incident.projectId, {

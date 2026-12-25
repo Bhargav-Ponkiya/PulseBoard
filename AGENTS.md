@@ -15,7 +15,8 @@ Read [README.md](README.md) for the architecture and [DEPLOYMENT.md](DEPLOYMENT.
 9. Never log or return a secret, or send internal error text to a client.
 10. Every model call goes through `AiService` with the region verdict of the person it is for: `RegionGate.forRequest` in a request, `AiRegionService` in background work. Changing the demo's error or commit means renewing its saved report and vectors (a unit test fails until then).
 11. An MCP tool is read-only, takes its project from the token (never from an argument), and returns recorded text only through `quotedResult`.
-12. UUID primary keys, and `async`/`await` throughout.
+12. After a change to the ranking or the report prompt, run `npm run benchmark`. Never tune on a held-out case: if one taught you something, move it to the tuning set and write a new one. A changed prompt needs new AI reports (`npm run benchmark:ai`), then `npm run benchmark -- --write`.
+13. UUID primary keys, and `async`/`await` throughout.
 
 ## Layout
 
@@ -27,6 +28,7 @@ Read [README.md](README.md) for the architecture and [DEPLOYMENT.md](DEPLOYMENT.
 | `libs/rabbitmq` | Topology, publisher, retry and dead-letter handling, self-monitoring |
 | `libs/ai` | Model chain, daily limits, report prompt, embeddings |
 | `libs/database` | Entities, migrations, Mongo schemas |
+| `benchmark/` | Scripted incidents, the accuracy measurement and the saved AI reports |
 | `test/` | Integration suite and the backend for browser tests |
 | `frontend/` | Next.js dashboard and Playwright tests |
 

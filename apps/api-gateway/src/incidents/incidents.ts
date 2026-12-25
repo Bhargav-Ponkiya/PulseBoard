@@ -42,6 +42,7 @@ import {
   IncidentEvent,
   IncidentStatus,
   RcaStatus,
+  likelyCause,
 } from '@app/database';
 import { EventPublisher } from '@app/rabbitmq';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -281,7 +282,7 @@ export class IncidentsService {
 
 /** Compact list representation. */
 export function toSummary(i: Incident): IncidentSummary {
-  const top = i.suspectCommits[0];
+  const top = likelyCause(i.suspectCommits);
   return {
     id: i.id,
     title: i.title,

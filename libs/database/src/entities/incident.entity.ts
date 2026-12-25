@@ -66,6 +66,14 @@ export interface SuspectCommit {
   diffExcerpt: string | null;
 }
 
+/**
+ * The commit named as the likely cause, if any. Incidents from before that was
+ * decided always named their first suspect.
+ */
+export function likelyCause(suspects: SuspectCommit[]): SuspectCommit | null {
+  return suspects.find((c) => c.likely ?? c.ref === 'C1') ?? null;
+}
+
 export interface SimilarIncident {
   ref: string;
   incidentId: string | null;

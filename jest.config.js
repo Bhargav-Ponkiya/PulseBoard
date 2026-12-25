@@ -9,7 +9,7 @@ const base = {
 /** `npm test` runs "unit" (no infrastructure); `npm run test:integration` needs Docker. */
 module.exports = {
   projects: [
-    { ...base, displayName: 'unit', testMatch: ['**/apps/**/*.spec.ts', '**/libs/**/*.spec.ts'] },
+    { ...base, displayName: 'unit', testMatch: ['**/apps/**/*.spec.ts', '**/libs/**/*.spec.ts', '**/benchmark/**/*.spec.ts'] },
     {
       ...base,
       displayName: 'integration',

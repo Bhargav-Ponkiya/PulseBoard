@@ -1,0 +1,180 @@
+{
+  "ranking": {
+    "heldOut": {
+      "cases": 18,
+      "withCause": 12,
+      "withoutCause": 6,
+      "rightFirst": 7,
+      "rightInTop3": 7,
+      "rightBlamed": 6,
+      "wrongBlamed": 0,
+      "falseBlame": 0
+    },
+    "tuning": {
+      "cases": 24,
+      "withCause": 16,
+      "withoutCause": 8,
+      "rightFirst": 14,
+      "rightInTop3": 15,
+      "rightBlamed": 13,
+      "wrongBlamed": 0,
+      "falseBlame": 0
+    },
+    "heldOutWithoutDiffs": {
+      "cases": 18,
+      "withCause": 12,
+      "withoutCause": 6,
+      "rightFirst": 5,
+      "rightInTop3": 6,
+      "rightBlamed": 3,
+      "wrongBlamed": 1,
+      "falseBlame": 2
+    }
+  },
+  "before": {
+    "rightFirst": 4,
+    "rightInTop3": 5,
+    "falseBlame": 6,
+    "wrongBlamed": 8
+  },
+  "reports": {
+    "model": "gemini-flash-lite-latest",
+    "writtenOn": "2026-12-25",
+    "heldOut": {
+      "withCause": 12,
+      "withoutCause": 6,
+      "rightBlamed": 7,
+      "wrongBlamed": 0,
+      "falseBlame": 0
+    },
+    "tuning": {
+      "withCause": 16,
+      "withoutCause": 8,
+      "rightBlamed": 15,
+      "wrongBlamed": 0,
+      "falseBlame": 0
+    },
+    "refs": 136,
+    "realRefs": 136,
+    "names": 137,
+    "realNames": 136,
+    "misses": [
+      {
+        "id": "T12",
+        "heldOut": false,
+        "title": "Memory leak shipped the day before",
+        "truth": "The list of recent requests is never trimmed. The crash carries no trace of it.",
+        "named": null
+      },
+      {
+        "id": "H05",
+        "heldOut": true,
+        "title": "Dropped index makes queries time out hours later",
+        "truth": "The customer index was used, and the evening load made it show.",
+        "named": null
+      },
+      {
+        "id": "H06",
+        "heldOut": true,
+        "title": "Body limit lowered in configuration, blamed on the upload form",
+        "truth": "Photos are sent as JSON and exceed 100 kB.",
+        "named": null
+      },
+      {
+        "id": "H07",
+        "heldOut": true,
+        "title": "Slow regular expression blocks the event loop",
+        "truth": "The expression backtracks for minutes on long addresses.",
+        "named": null
+      },
+      {
+        "id": "H08",
+        "heldOut": true,
+        "title": "Written three days ago, merged just now",
+        "truth": "The branch was merged minutes before. Git keeps the time the commit was written.",
+        "named": null
+      },
+      {
+        "id": "H10",
+        "heldOut": true,
+        "title": "Major upgrade of the HTTP library",
+        "truth": "Version 14 has no CommonJS default export.",
+        "named": null
+      }
+    ]
+  },
+  "misses": [
+    {
+      "id": "H02",
+      "heldOut": true,
+      "title": "Python module moved, one import left behind",
+      "truth": "The weekly task still imports the old path and only runs once a week.",
+      "why": "The error writes the module as scoring.utils.dates, the commit as scoring/utils/dates.py. The ranking puts it first but does not see that they are the same.",
+      "reportRight": true
+    },
+    {
+      "id": "H05",
+      "heldOut": true,
+      "title": "Dropped index makes queries time out hours later",
+      "truth": "The customer index was used, and the evening load made it show.",
+      "why": "A slow query does not say which index is missing, and the commit was seven hours old.",
+      "reportRight": false
+    },
+    {
+      "id": "H06",
+      "heldOut": true,
+      "title": "Body limit lowered in configuration, blamed on the upload form",
+      "truth": "Photos are sent as JSON and exceed 100 kB.",
+      "why": "The error was thrown inside a library, and the changed option is not named in it.",
+      "reportRight": false
+    },
+    {
+      "id": "H07",
+      "heldOut": true,
+      "title": "Slow regular expression blocks the event loop",
+      "truth": "The expression backtracks for minutes on long addresses.",
+      "why": "The stack trace shows the timer that gave up, not the code that was blocking.",
+      "reportRight": false
+    },
+    {
+      "id": "H08",
+      "heldOut": true,
+      "title": "Written three days ago, merged just now",
+      "truth": "The branch was merged minutes before. Git keeps the time the commit was written.",
+      "why": "Git keeps the time a commit was written, not when it was deployed. This one looks three days old, so it is not considered.",
+      "reportRight": false
+    },
+    {
+      "id": "H10",
+      "heldOut": true,
+      "title": "Major upgrade of the HTTP library",
+      "truth": "Version 14 has no CommonJS default export.",
+      "why": "The library name, got, is shorter than the four letters the ranking needs to treat a word as a match.",
+      "reportRight": false
+    },
+    {
+      "id": "T12",
+      "heldOut": false,
+      "title": "Memory leak shipped the day before",
+      "truth": "The list of recent requests is never trimmed. The crash carries no trace of it.",
+      "why": "The crash names no file, function or word from the commit, so there is nothing to match.",
+      "reportRight": false
+    },
+    {
+      "id": "T13",
+      "heldOut": false,
+      "title": "A test-only commit repeats the words of the error",
+      "truth": "Links now expire before the email is read.",
+      "why": "The commit changed a constant in another file. It shares a folder and one word with the error, which is too little to name it.",
+      "reportRight": true
+    },
+    {
+      "id": "T15",
+      "heldOut": false,
+      "title": "Rounding helper breaks payments far away",
+      "truth": "19.99 * 100 is 1998.9999999999998.",
+      "why": "The helper is not in the stack trace, because it returned a wrong value instead of failing.",
+      "reportRight": true
+    }
+  ]
+}

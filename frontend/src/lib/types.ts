@@ -93,6 +93,8 @@ export interface SuspectCommit {
   committedAt: string;
   minutesBeforeIncident: number;
   score: number;
+  /** The likely cause. Missing on incidents from before this was decided. */
+  likely?: boolean;
   reasons: string[];
   files: Array<{ filename: string; additions: number; deletions: number; status: string }>;
   diffExcerpt: string | null;

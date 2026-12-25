@@ -25,6 +25,7 @@
     "test:integration": "jest --selectProjects integration --runInBand",
     "test:cov": "jest --selectProjects unit --coverage",
     "benchmark": "ts-node -T -r tsconfig-paths/register benchmark/run.ts",
+    "benchmark:ai": "ts-node -T -r tsconfig-paths/register benchmark/ask-model.ts",
     "db:migrate": "typeorm-ts-node-commonjs migration:run -d libs/database/src/data-source.ts",
     "demo:reset": "ts-node -r tsconfig-paths/register scripts/demo-reset.ts",
     "keepalive": "ts-node -r tsconfig-paths/register scripts/keepalive.ts",

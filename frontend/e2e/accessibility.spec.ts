@@ -13,7 +13,7 @@ async function check(page: Page, name: string): Promise<void> {
 }
 
 test('public pages', async ({ page }) => {
-  for (const path of ['/', '/login', '/register']) {
+  for (const path of ['/', '/accuracy', '/login', '/register']) {
     await page.goto(path);
     await expect(page.locator('h1').first()).toBeVisible();
     await check(page, path);

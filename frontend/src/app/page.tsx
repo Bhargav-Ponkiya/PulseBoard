@@ -1,10 +1,13 @@
 import { ArrowRight, BellOff, GitCommit, Github, History, Layers, ScrollText, Sparkles, Workflow } from 'lucide-react';
 import Link from 'next/link';
+import { AccuracyFigures } from '@/components/accuracy-figures';
 import { Logo } from '@/components/logo';
 import { McpDemoCommand } from '@/components/mcp-demo-command';
 import { ButtonLink } from '@/components/ui';
 import { WakePing } from '@/components/wake-ping';
+import accuracy from '@/data/accuracy.json';
 
+const { heldOut } = accuracy.ranking;
 const REPO_URL = 'https://github.com/Bhargav-Ponkiya/PulseBoard';
 
 function ExampleIncident() {
@@ -79,7 +82,7 @@ const PROBLEMS = [
 
 const STEPS = [
   { n: '01', title: 'Connect', body: 'Send logs with one HTTP call and a project API key. Add a GitHub push webhook so commits arrive as they happen. Optionally add HTTP checks.' },
-  { n: '02', title: 'Detect and correlate', body: 'When a service crosses its error rule, one incident opens. Evidence is grouped by error signature, recent commits are scored against the stack trace, and similar past incidents are found with vector search.' },
+  { n: '02', title: 'Detect and correlate', body: 'When a service crosses its error rule, one incident opens. Evidence is grouped by error signature, recent commits are scored against the stack trace, and one is named only when there is evidence against it. Similar past incidents are found with vector search.' },
   { n: '03', title: 'Act on a cited report', body: 'Gemini writes a short root-cause report that must cite the evidence it uses, with a confidence level. If the AI is unavailable, the evidence is still complete.' },
 ];
 
@@ -103,6 +106,9 @@ export default function LandingPage() {
             <a href="#how" className="hidden rounded-md px-3 py-2 text-sm text-ink-2 hover:text-ink md:inline">
               How it works
             </a>
+            <Link href="/accuracy" className="hidden rounded-md px-3 py-2 text-sm text-ink-2 hover:text-ink md:inline">
+              Accuracy
+            </Link>
             <a href="#architecture" className="hidden rounded-md px-3 py-2 text-sm text-ink-2 hover:text-ink md:inline">
               Architecture
             </a>
@@ -185,6 +191,18 @@ export default function LandingPage() {
             </div>
             <McpDemoCommand />
           </div>
+        </section>
+
+        <section className="mx-auto max-w-6xl px-4 pt-20 sm:px-8" aria-labelledby="accuracy-title">
+          <p className="eyebrow">Accuracy</p>
+          <h2 id="accuracy-title" className="mt-3 max-w-2xl font-display text-3xl font-semibold tracking-tight">Measured in public, failures included.</h2>
+          <AccuracyFigures className="mt-8" />
+          <p className="mt-5 max-w-2xl text-sm leading-relaxed text-ink-2">
+            From {heldOut.cases} scripted incidents that were never used to tune the ranking. When no commit is to blame, PulseBoard says so.{' '}
+            <Link href="/accuracy" className="text-ink underline underline-offset-4 hover:text-signal">
+              See every miss and why it happened
+            </Link>
+          </p>
         </section>
 
         <section id="architecture" className="mx-auto max-w-6xl px-4 py-20 sm:px-8" aria-labelledby="arch-title">

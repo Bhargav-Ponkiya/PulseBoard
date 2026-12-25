@@ -5,7 +5,12 @@ import axios from 'axios';
 import { Repository } from 'typeorm';
 import { createSafeLookup } from '@app/common';
 import { splitList } from '@app/config';
-import { AlertChannel, ChannelType, Incident } from '@app/database';
+import {
+  AlertChannel,
+  ChannelType,
+  Incident,
+  likelyCause,
+} from '@app/database';
 
 type NotificationKind = 'opened' | 'rca_ready' | 'resolved';
 
@@ -61,14 +66,14 @@ export class NotifierService {
         text: `${incident.rca.summary}\nConfidence: ${incident.rca.confidence}. Fix: ${incident.rca.immediateFix}`,
       };
     }
-    const suspect = incident.suspectCommits[0];
+    const suspect = likelyCause(incident.suspectCommits);
     return {
       title: `Incident: ${incident.title}`,
       text: [
         `${incident.errorCount} errors in ${incident.service}.`,
         suspect
           ? `Suspect commit ${suspect.sha.slice(0, 7)} by ${suspect.author}: ${suspect.message.split('\n')[0]}`
-          : null,
+          : 'No likely culprit among recent commits.',
         'AI root-cause report is being generated.',
       ]
         .filter(Boolean)

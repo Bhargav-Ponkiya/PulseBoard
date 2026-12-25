@@ -10,6 +10,7 @@ import {
   IncidentStatus,
   Project,
   RcaStatus,
+  likelyCause,
 } from '@app/database';
 import { TimelineService } from '../incidents/timeline.service';
 import { NotifierService } from '../notify/notifier.service';
@@ -19,8 +20,23 @@ import { savedDemoReport } from './saved-demo-report';
 const DEMO_AI_OFF =
   'No AI ran for this incident: the visitor who started it is in a place where Google’s free AI plan can’t be used, or that we couldn’t identify.';
 
+/** The parts of an incident that the model is told about. */
+export type RcaSubject = Pick<
+  Incident,
+  | 'title'
+  | 'service'
+  | 'source'
+  | 'startedAt'
+  | 'errorCount'
+  | 'suppressedCount'
+  | 'evidence'
+  | 'suspectCommits'
+  | 'similarIncidents'
+>;
+
 /** Builds the model input from an incident's stored evidence. Exported for tests. */
-export function toRcaInput(incident: Incident): RcaInput {
+export function toRcaInput(incident: RcaSubject): RcaInput {
+  const cause = likelyCause(incident.suspectCommits);
   return {
     incident: {
       title: incident.title,
@@ -48,6 +64,7 @@ export function toRcaInput(incident: Incident): RcaInput {
       author: c.author,
       minutesBeforeIncident: c.minutesBeforeIncident,
       score: c.score,
+      likely: c === cause,
       reasons: c.reasons,
       files: c.files.map((f) => f.filename),
       diffExcerpt: c.diffExcerpt,

@@ -7,6 +7,7 @@ export {
   IncidentStatus,
   IncidentSeverity,
   RcaStatus,
+  likelyCause,
 } from './incident.entity';
 export type {
   EvidenceItem,

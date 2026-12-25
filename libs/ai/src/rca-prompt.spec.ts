@@ -36,6 +36,7 @@ const input: RcaInput = {
       author: 'dev',
       minutesBeforeIncident: 3,
       score: 0.9,
+      likely: true,
       reasons: ['changed src/cart/totals.ts'],
       files: ['src/cart/totals.ts'],
       diffExcerpt: '-old\n+new',
@@ -75,6 +76,16 @@ describe('RCA prompt', () => {
       commits: [{ ...input.commits[0], diffExcerpt: 'y'.repeat(50000) }],
     });
     expect(huge.length).toBeLessThan(5000);
+  });
+
+  it('tells the model whether code found a likely cause', () => {
+    expect(buildRcaPrompt(input)).toContain('C1 has evidence linking it');
+    expect(
+      buildRcaPrompt({
+        ...input,
+        commits: [{ ...input.commits[0], likely: false }],
+      }),
+    ).toContain('no commit has enough evidence');
   });
 
   it('instructs the model to stay inside the evidence', () => {
@@ -120,6 +131,15 @@ describe('sanitizeRca', () => {
 });
 
 describe('mock report', () => {
+  it('names no commit when code found no likely cause', () => {
+    const { suspectCommitSha, probableCause } = buildMockRca({
+      ...input,
+      commits: [{ ...input.commits[0], likely: false }],
+    });
+    expect(suspectCommitSha).toBeNull();
+    expect(probableCause).toContain('does not point at a specific change');
+  });
+
   it('matches the schema with and without evidence', () => {
     expect(rcaReportSchema.safeParse(buildMockRca(input)).success).toBe(true);
     expect(

@@ -25,6 +25,8 @@ export interface RcaInput {
     author: string;
     minutesBeforeIncident: number;
     score: number;
+    /** True for the one commit the ranking names as the likely cause. */
+    likely: boolean;
     reasons: string[];
     files: string[];
     diffExcerpt: string | null;
@@ -83,6 +85,7 @@ export const RCA_SYSTEM_PROMPT = [
   'You are an experienced site reliability engineer writing a root-cause analysis during a live incident.',
   'Use ONLY the evidence provided. Every claim must be supported by a cited ref (E# = error group, C# = commit, S# = similar past incident).',
   'If the evidence does not identify a cause, say so plainly and use confidence "low". Never invent files, commits, people or numbers.',
+  'Something is nearly always committed shortly before an incident, so timing alone never makes a commit the cause. Name a suspect commit only if its diff or files explain the error; otherwise return null, which is a normal, useful answer (outages, full disks, expired keys, bad input).',
   'Confidence: "high" only when an error stack or message points at code changed by a cited commit made shortly before the incident;',
   '"medium" when timing or wording suggests a link without direct proof; otherwise "low".',
   'Severity: "critical" for a user-facing outage or data loss, "major" for a degraded core path, "minor" otherwise.',
@@ -117,7 +120,15 @@ export function buildRcaPrompt(input: RcaInput): string {
 
   lines.push('RECENT COMMITS (ranked by correlation score 0-1):');
   if (input.commits.length === 0)
-    lines.push('- no commits in the correlation window');
+    lines.push('- no commit in the correlation window could have caused this');
+  else {
+    const likely = input.commits.find((c) => c.likely);
+    lines.push(
+      likely
+        ? `Checked in code: ${likely.ref} has evidence linking it to the error.`
+        : 'Checked in code: no commit has enough evidence linking it to the error. These are only the closest.',
+    );
+  }
   for (const c of input.commits) {
     lines.push(
       `[${c.ref}] ${c.sha.slice(0, 7)} (full: ${c.sha}) by ${c.author}, ${c.minutesBeforeIncident} min before incident, score ${c.score.toFixed(2)}: ${clip(c.message, 200)}`,
@@ -189,7 +200,7 @@ export function sanitizeRca(
 export function buildMockRca(input: RcaInput): RcaReportOutput {
   const topError = input.evidence[0];
   const topCommit = input.commits[0];
-  const linked = Boolean(topError && topCommit && topCommit.score >= 0.5);
+  const linked = Boolean(topError && topCommit?.likely);
   return {
     summary: topError
       ? `${input.incident.service} is failing with "${clip(topError.message, 80)}".`

@@ -671,6 +671,7 @@ export class DemoService implements OnApplicationBootstrap {
             committedAt: pastCommitAt.toISOString(),
             minutesBeforeIncident: 6,
             score: 0.89,
+            likely: true,
             reasons: [
               'committed 6 min before the incident',
               'changed src/cart/coupons.ts, which appears in the error stack',
@@ -716,7 +717,7 @@ export class DemoService implements OnApplicationBootstrap {
         {
           type: 'commits_correlated' as const,
           at: 8,
-          message: 'Top suspect: 7e6d5c4 by sam.okafor (score 0.89)',
+          message: 'Likely cause: 7e6d5c4 by sam.okafor (score 0.89)',
           actor: 'alert-service',
         },
         {

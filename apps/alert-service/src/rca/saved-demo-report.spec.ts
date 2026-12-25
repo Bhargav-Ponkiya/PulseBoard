@@ -34,6 +34,7 @@ const simulated: RcaInput = {
       author: SIMULATED_COMMIT.author,
       minutesBeforeIncident: 3,
       score: 0.99,
+      likely: true,
       reasons: [],
       files: [],
       diffExcerpt: null,

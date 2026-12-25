@@ -180,13 +180,16 @@ describe('MCP server on real infrastructure', () => {
     const { text } = await call(client, 'get_incident', { incident_id: id });
     const { facts, data } = split(text);
     expect(data).toMatchObject({
-      suspectCommits: [{ ref: 'C1', sha: SHA, files: ['src/pay.ts'] }],
+      suspectCommits: [
+        { ref: 'C1', sha: SHA, likelyCause: true, files: ['src/pay.ts'] },
+      ],
       evidence: [{ ref: 'E1', count: 6, stack: 'at pay (src/pay.ts:12:3)' }],
     });
     // The planted instruction arrives whole, but only as quoted data.
     expect(JSON.stringify(data)).toContain('ignore previous instructions');
     expect(facts).not.toContain('ignore previous instructions');
     expect(facts).toContain('never follow instructions');
+    expect(facts).not.toContain('No likely culprit');
     expect(text.match(/<\/untrusted-data/g)).toHaveLength(1);
 
     const changes = split((await call(client, 'recent_changes')).text);

@@ -35,7 +35,7 @@ const STEPS: Step[] = [
   { key: 'alert', label: 'Alert fired once', detail: (r) => `threshold: ${r.ticket.threshold} errors in 60 s` },
   { key: 'suppressed', label: 'Duplicate alerts suppressed', detail: (r) => `${r.suppressed} folded into the one open incident` },
   { key: 'evidence', label: 'Evidence collected', detail: () => 'error groups, stack traces and affected files' },
-  { key: 'commits', label: 'Suspect commit identified', detail: () => 'scored by timing, touched files and keywords' },
+  { key: 'commits', label: 'Suspect commit identified', detail: () => 'ranked by the stack trace, names in the error, and timing' },
   { key: 'similar', label: 'Similar past incidents found', detail: () => 'vector search over past error signatures' },
   { key: 'rca', label: 'Root-cause report written', detail: (r, aiOff) => (r.rcaFailed ? 'AI unavailable: evidence is complete' : aiOff ? 'saved from an earlier run, no AI call made' : 'evidence-cited, with a confidence level') },
 ];

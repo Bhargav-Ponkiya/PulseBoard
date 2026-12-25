@@ -100,6 +100,31 @@ describe('incident pipeline on real infrastructure', () => {
     expect(await listIncidents(owner)).toHaveLength(1);
   });
 
+  it('blames nobody for a full disk, although a commit was just pushed', async () => {
+    await sendErrors(
+      owner,
+      'uploads',
+      Array<string>(6).fill('Error: ENOSPC: no space left on device, write'),
+      'at saveUpload (src/uploads/save.ts:37:5)',
+    );
+    const incident = await ready('uploads');
+    expect(incident.topSuspect).toBeNull();
+    const { body } = await http<{
+      suspectCommits: Array<{ message: string; likely: boolean }>;
+      rca: { suspectCommitSha: string | null };
+      timeline: Array<{ message: string }>;
+    }>('GET', `/projects/${owner.projectId}/incidents/${incident.id}`, {
+      token: owner.token,
+    });
+    expect(body.suspectCommits).toMatchObject([
+      { message: 'change price lookup', likely: false },
+    ]);
+    expect(body.rca.suspectCommitSha).toBeNull();
+    expect(body.timeline.map((e) => e.message)).toContain(
+      'No likely culprit among recent commits',
+    );
+  });
+
   it('does not open an incident below the threshold', async () => {
     await sendErrors(owner, 'quiet', Array<string>(4).fill('boom'));
     await waitFor('logs stored', async () => {

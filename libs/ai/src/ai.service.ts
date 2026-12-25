@@ -24,6 +24,8 @@ export type RcaResult =
   | {
       status: 'ready';
       report: RcaReportOutput;
+      /** The same report before invented references were removed; the benchmark counts them. */
+      unchecked: RcaReportOutput;
       model: string;
       latencyMs: number;
       attempts: string[];
@@ -137,6 +139,7 @@ export class AiService {
       return {
         status: 'ready',
         report: buildMockRca(input),
+        unchecked: buildMockRca(input),
         model: 'mock',
         latencyMs: 0,
         attempts: ['mock'],
@@ -183,6 +186,7 @@ export class AiService {
         return {
           status: 'ready',
           report: sanitizeRca(result.output, input),
+          unchecked: result.output,
           model: id,
           latencyMs: Date.now() - started,
           attempts,

@@ -139,9 +139,9 @@ function RcaSection({ incident, onRetry, retrying, canRetry }: { incident: Incid
   );
 }
 
-function CommitCard({ commit, top }: { commit: SuspectCommit; top: boolean }) {
+function CommitCard({ commit, likely, inReport }: { commit: SuspectCommit; likely: boolean; inReport: boolean }) {
   return (
-    <article id={`ref-${commit.ref}`} className={cn('scroll-mt-24 rounded-lg border p-4', top ? 'border-warn/40 bg-warn/[0.03]' : 'border-line')}>
+    <article id={`ref-${commit.ref}`} className={cn('scroll-mt-24 rounded-lg border p-4', likely ? 'border-warn/40 bg-warn/[0.03]' : 'border-line')}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -154,7 +154,8 @@ function CommitCard({ commit, top }: { commit: SuspectCommit; top: boolean }) {
             ) : (
               <span className="font-mono text-sm text-ink">{sha7(commit.sha)}</span>
             )}
-            {top && <span className="text-2xs font-semibold uppercase tracking-wide text-warn">Top suspect</span>}
+            {likely && <span className="text-2xs font-semibold uppercase tracking-wide text-warn">Likely cause</span>}
+            {inReport && !likely && <span className="text-2xs font-semibold uppercase tracking-wide text-signal">Named in the report</span>}
           </div>
           <p className="mt-1.5 text-sm text-ink">{commit.message.split('\n')[0]}</p>
           <p className="mt-1 text-xs text-ink-3">
@@ -308,7 +309,8 @@ export default function IncidentPage() {
   }
 
   const canWrite = !user?.isDemo;
-  const topSha = incident.rca?.suspectCommitSha ?? incident.suspectCommits[0]?.sha;
+  // Incidents from before "likely" was stored always named their first suspect.
+  const likely = incident.suspectCommits.find((c) => c.likely ?? c.ref === 'C1');
 
   return (
     <div className="space-y-6">
@@ -366,10 +368,15 @@ export default function IncidentPage() {
         <div className="min-w-0 space-y-6">
           <RcaSection incident={incident} onRetry={() => act('rca', '/rca')} retrying={busy === 'rca'} canRetry={incident.rcaStatus !== 'pending' && region?.live !== false} />
 
-          <Section title="Suspect commits" description="Recent commits ranked by timing, files in the stack trace, and shared keywords" empty={incident.suspectCommits.length === 0 && 'No commits in the 48 hours before the incident. Connect the GitHub webhook in settings to see suspects.'}>
+          <Section title="Suspect commits" description="Recent commits, ranked by the stack trace, names in the error, and timing" empty={incident.suspectCommits.length === 0 && 'No commit from the 48 hours before the incident could have caused it. If you expected some, check the GitHub webhook in settings.'}>
             <div className="space-y-3">
+              {!likely && (
+                <Notice tone="info">
+                  <strong className="font-semibold text-ink">No likely culprit.</strong> Nothing links a recent commit to these errors, so look outside the code first: a provider, the host, a key, or the input. The closest commits are listed below.
+                </Notice>
+              )}
               {incident.suspectCommits.map((c) => (
-                <CommitCard key={c.sha} commit={c} top={c.sha === topSha} />
+                <CommitCard key={c.sha} commit={c} likely={c === likely} inReport={c.sha === incident.rca?.suspectCommitSha} />
               ))}
             </div>
           </Section>

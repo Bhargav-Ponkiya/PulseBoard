@@ -26,6 +26,8 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # The accuracy numbers in the README must be the ones the code produces.
+      - run: npm run benchmark
       - run: npm run build
 
   frontend:

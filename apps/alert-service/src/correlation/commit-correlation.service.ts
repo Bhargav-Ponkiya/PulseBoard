@@ -8,8 +8,7 @@ import {
   scoreCommits,
 } from './commit-correlation';
 import { GithubClient } from './github.client';
-
-const DIFF_EXCERPT_LINES = 30;
+import { toSuspectCommit } from './suspect-commit';
 
 /** Finds the commits most likely to have caused an incident. */
 @Injectable()
@@ -83,35 +82,7 @@ export class CommitCorrelationService {
       ),
     );
 
-    const result: SuspectCommit[] = [];
-    for (const [index, item] of scoreCommits(
-      startedAt,
-      complete,
-      errors,
-    ).entries()) {
-      const commit = item.commit;
-      result.push({
-        ref: `C${index + 1}`,
-        sha: commit.sha,
-        message: commit.message,
-        author: commit.author,
-        authorAvatarUrl: commit.authorAvatarUrl,
-        url: commit.url,
-        committedAt: commit.committedAt.toISOString(),
-        minutesBeforeIncident: item.minutesBeforeIncident,
-        score: item.score,
-        likely: item.likely,
-        reasons: item.reasons,
-        files: commit.files.map((f) => ({
-          filename: f.filename,
-          additions: f.additions,
-          deletions: f.deletions,
-          status: f.status,
-        })),
-        diffExcerpt: diffExcerpt(commit),
-      });
-    }
-    return result;
+    return scoreCommits(startedAt, complete, errors).map(toSuspectCommit);
   }
 
   /**
@@ -143,20 +114,4 @@ export class CommitCorrelationService {
     );
     return candidates.map((c) => fetched.get(c.id) ?? c);
   }
-}
-
-/** First lines of the patches, prioritising files that changed the most. */
-function diffExcerpt(commit: Commit): string | null {
-  const withPatch = commit.files.filter((f) => f.patch);
-  if (withPatch.length === 0) return null;
-  withPatch.sort(
-    (a, b) => b.additions + b.deletions - (a.additions + a.deletions),
-  );
-  const lines: string[] = [];
-  for (const file of withPatch) {
-    lines.push(`--- ${file.filename}`);
-    lines.push(...(file.patch ?? '').split('\n'));
-    if (lines.length >= DIFF_EXCERPT_LINES) break;
-  }
-  return lines.slice(0, DIFF_EXCERPT_LINES).join('\n');
 }
