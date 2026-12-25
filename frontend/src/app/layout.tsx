@@ -1,10 +1,11 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Inter_Tight, JetBrains_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 
-const sans = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
-const display = Inter_Tight({ subsets: ['latin'], variable: '--font-display', display: 'swap', weight: ['500', '600', '700'] });
-const mono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono', display: 'swap', weight: ['400', '500'] });
+// Kept in the repo, so a build never depends on Google Fonts answering.
+const sans = localFont({ src: './fonts/inter-latin.woff2', weight: '100 900', variable: '--font-sans', display: 'swap' });
+const display = localFont({ src: './fonts/inter-tight-latin.woff2', weight: '100 900', variable: '--font-display', display: 'swap' });
+const mono = localFont({ src: './fonts/jetbrains-mono-latin.woff2', weight: '100 800', variable: '--font-mono', display: 'swap' });
 
 const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 const description =
