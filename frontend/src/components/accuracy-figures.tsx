@@ -1,19 +1,21 @@
 import accuracy from '@/data/accuracy.json';
 import { cn } from '@/lib/format';
 
-const { heldOut } = accuracy.ranking;
-const { before } = accuracy;
+const { unseen } = accuracy.ranking;
+const { heldOut, independent } = accuracy.before;
+const was = (key: keyof typeof heldOut) => heldOut[key] + independent[key];
 
 const FIGURES = [
-  { label: 'Right commit ranked first', value: heldOut.rightFirst, total: heldOut.withCause, before: before.rightFirst },
-  { label: 'Right commit in the top 3', value: heldOut.rightInTop3, total: heldOut.withCause, before: before.rightInTop3 },
-  { label: 'Innocent commit blamed when none was at fault', value: heldOut.falseBlame, total: heldOut.withoutCause, before: before.falseBlame },
+  { label: 'Right commit ranked first', value: unseen.rightFirst, total: unseen.withCause, before: was('rightFirst') },
+  { label: 'Right commit in the top 3', value: unseen.rightInTop3, total: unseen.withCause, before: was('rightInTop3') },
+  { label: 'Wrong commit blamed when another was at fault', value: unseen.wrongBlamed, total: unseen.withCause, before: was('wrongBlamed') },
+  { label: 'Innocent commit blamed when none was at fault', value: unseen.falseBlame, total: unseen.withoutCause, before: was('falseBlame') },
 ];
 
-/** The three published figures. Counts instead of percentages, because the sample is small. */
+/** The headline figures, on incidents the ranking was never tuned on. Counts instead of percentages, because the sample is small. */
 export function AccuracyFigures({ className }: { className?: string }) {
   return (
-    <dl className={cn('grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3', className)}>
+    <dl className={cn('grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-4', className)}>
       {FIGURES.map((f) => (
         <div key={f.label} className="flex flex-col-reverse justify-end bg-surface p-6">
           <dt className="mt-2 text-sm leading-relaxed text-ink-2">

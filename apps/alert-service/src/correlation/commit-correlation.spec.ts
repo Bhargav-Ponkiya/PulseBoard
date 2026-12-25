@@ -4,6 +4,7 @@ import {
   identifiersOf,
   scoreCommits,
 } from './commit-correlation';
+import { cannotAffectProduction } from './commit-diff';
 
 const INCIDENT_AT = new Date('2026-01-10T12:00:00Z');
 const ERROR = {
@@ -131,17 +132,81 @@ describe('scoreCommits', () => {
     expect(index.likely).toBe(false);
   });
 
-  it('leaves out commits made after the errors began', () => {
-    const began = new Date(INCIDENT_AT.getTime() - 12 * 60000);
-    const shas = scoreCommits(
+  it('lists, but never names, a commit made while the error was repeating', () => {
+    const ranked = scoreCommits(
       INCIDENT_AT,
-      [
-        commit('after', 3, 'src/cart/totals.ts'),
-        commit('before', 20, 'src/cart/totals.ts'),
-      ],
-      [{ ...ERROR, firstSeen: began }],
-    ).map((r) => r.commit.sha);
-    expect(shas).toEqual(['before']);
+      [commit('after', 3, 'src/cart/totals.ts')],
+      [{ ...ERROR, began: new Date(INCIDENT_AT.getTime() - 12 * 60000) }],
+    );
+    expect(ranked).toMatchObject([{ commit: { sha: 'after' }, likely: false }]);
+    expect(ranked[0].reasons.join()).toContain('already repeating');
+  });
+
+  it.each([
+    ['a space inside a string', 'src/a.ts', '-f(" ")\n+f("")'],
+    ['a number split by a comma', 'src/a.ts', '-f([1, 2])\n+f([12])'],
+    ['a moved line', 'src/a.ts', '-init();\n run();\n+init();'],
+    ['a private field', 'src/a.js', '-#count = 0;\n+#count = null;'],
+    ['a Go pointer', 'a.go', '-*p = v\n+*p = nil'],
+    ['code switched off', 'src/a.ts', '+/*\n run();\n+*/'],
+    ['Python indentation', 'a.py', '-  go()\n+    go()'],
+    ['a pinned package', 'requirements.txt', '-redis==4.0\n+redis==5.0'],
+    ['a page under docs', 'src/docs/page.tsx', '-a()\n+b()'],
+  ])('treats %s as a change', (_what, filename, patch) => {
+    expect(
+      cannotAffectProduction([
+        { filename, patch: `@@ -1,3 +1,3 @@\n${patch}` },
+      ]),
+    ).toBe(false);
+  });
+
+  it('concludes nothing from a list or patch that was cut off', () => {
+    const docs = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        filename: `d${i}.md`,
+        patch: null,
+      }));
+    expect(cannotAffectProduction(docs(49))).toBe(true);
+    expect(cannotAffectProduction(docs(50))).toBe(false);
+    const patch = `@@ -1 +1 @@\n+// ${'x'.repeat(4000)}`;
+    expect(cannotAffectProduction([{ filename: 'a.ts', patch }])).toBe(false);
+  });
+
+  it('tells Java classes with the same file name apart', () => {
+    const [best] = scoreCommits(
+      INCIDENT_AT,
+      [commit('other', 5, 'src/main/java/other/Utils.java')],
+      [{ message: 'x', stack: 'at com.x.Utils.run(Utils.java:5)' }],
+    );
+    expect(best.likely).toBe(false);
+  });
+
+  it('matches a file at the root of a container', () => {
+    const [best] = scoreCommits(
+      INCIDENT_AT,
+      [commit('root', 5, 'server.js')],
+      [{ message: 'x', stack: 'at start (/app/server.js:5:1)' }],
+    );
+    expect(best.likely).toBe(true);
+  });
+
+  it('stays fast at the largest sizes the product stores', () => {
+    const commits = Array.from({ length: 50 }, (_, i) => ({
+      ...commit(`c${i}`, i, 'x'),
+      files: Array.from({ length: 100 }, (_f, j) => ({
+        filename: `src/m${i}/f${j}.ts`,
+        patch: null,
+      })),
+    }));
+    const errors = Array.from({ length: 5 }, (_, e) => ({
+      message: 'x',
+      stack: Array.from({ length: 450 }, (_f, i) => `a${e}${i}.ts`)
+        .join(' ')
+        .slice(0, 3000),
+    }));
+    const started = Date.now();
+    scoreCommits(INCIDENT_AT, commits, errors);
+    expect(Date.now() - started).toBeLessThan(1500);
   });
 
   it('leaves out commits that cannot affect production', () => {

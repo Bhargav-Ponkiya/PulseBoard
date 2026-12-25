@@ -12,6 +12,7 @@ interface GroupRow {
   _id: string;
   count: number;
   firstSeen: Date;
+  earliest: Date[];
   lastSeen: Date;
   level: string;
   message: string;
@@ -49,6 +50,7 @@ export class EvidenceService {
           _id: '$fingerprint',
           count: { $sum: 1 },
           firstSeen: { $min: '$timestamp' },
+          earliest: { $minN: { input: '$timestamp', n: 3 } },
           lastSeen: { $max: '$timestamp' },
           level: { $first: '$level' },
           message: { $first: '$message' },
@@ -72,6 +74,9 @@ export class EvidenceService {
         message: row.message.slice(0, 2000),
         count: row.count,
         firstSeen: row.firstSeen.toISOString(),
+        began: new Date(
+          Math.max(...row.earliest.map((t) => t.getTime())),
+        ).toISOString(),
         lastSeen: row.lastSeen.toISOString(),
         sampleLogId: row.sampleLogId,
         stack,

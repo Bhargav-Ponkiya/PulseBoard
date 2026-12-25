@@ -20,26 +20,68 @@
       "wrongBlamed": 0,
       "falseBlame": 0
     },
-    "heldOutWithoutDiffs": {
-      "cases": 18,
-      "withCause": 12,
-      "withoutCause": 6,
-      "rightFirst": 5,
-      "rightInTop3": 6,
+    "unseen": {
+      "cases": 30,
+      "withCause": 20,
+      "withoutCause": 10,
+      "rightFirst": 10,
+      "rightInTop3": 14,
+      "rightBlamed": 9,
+      "wrongBlamed": 2,
+      "falseBlame": 0
+    },
+    "independent": {
+      "cases": 12,
+      "withCause": 8,
+      "withoutCause": 4,
+      "rightFirst": 3,
+      "rightInTop3": 7,
       "rightBlamed": 3,
-      "wrongBlamed": 1,
-      "falseBlame": 2
+      "wrongBlamed": 2,
+      "falseBlame": 0
+    },
+    "unseenWithoutDiffs": {
+      "cases": 30,
+      "withCause": 20,
+      "withoutCause": 10,
+      "rightFirst": 6,
+      "rightInTop3": 12,
+      "rightBlamed": 4,
+      "wrongBlamed": 6,
+      "falseBlame": 4
     }
   },
   "before": {
-    "rightFirst": 4,
-    "rightInTop3": 5,
-    "falseBlame": 6,
-    "wrongBlamed": 8
+    "heldOut": {
+      "rightFirst": 4,
+      "rightInTop3": 5,
+      "falseBlame": 6,
+      "wrongBlamed": 8
+    },
+    "independent": {
+      "rightFirst": 1,
+      "rightInTop3": 6,
+      "falseBlame": 4,
+      "wrongBlamed": 7
+    }
   },
   "reports": {
     "model": "gemini-flash-lite-latest",
     "writtenOn": "2026-12-25",
+    "unseen": {
+      "withCause": 20,
+      "withoutCause": 10,
+      "rightBlamed": 14,
+      "wrongBlamed": 0,
+      "falseBlame": 0
+    },
+    "independent": {
+      "withCause": 8,
+      "withoutCause": 4,
+      "rightBlamed": 7,
+      "wrongBlamed": 0,
+      "falseBlame": 0
+    },
     "heldOut": {
       "withCause": 12,
       "withoutCause": 6,
@@ -54,51 +96,58 @@
       "wrongBlamed": 0,
       "falseBlame": 0
     },
-    "refs": 136,
-    "realRefs": 136,
-    "names": 137,
-    "realNames": 136,
+    "refs": 186,
+    "realRefs": 186,
+    "names": 111,
+    "realNames": 110,
     "misses": [
       {
-        "id": "T12",
-        "heldOut": false,
-        "title": "Memory leak shipped the day before",
-        "truth": "The list of recent requests is never trimmed. The crash carries no trace of it.",
-        "named": null
-      },
-      {
         "id": "H05",
-        "heldOut": true,
+        "set": "held out",
         "title": "Dropped index makes queries time out hours later",
         "truth": "The customer index was used, and the evening load made it show.",
         "named": null
       },
       {
         "id": "H06",
-        "heldOut": true,
+        "set": "held out",
         "title": "Body limit lowered in configuration, blamed on the upload form",
         "truth": "Photos are sent as JSON and exceed 100 kB.",
         "named": null
       },
       {
         "id": "H07",
-        "heldOut": true,
+        "set": "held out",
         "title": "Slow regular expression blocks the event loop",
         "truth": "The expression backtracks for minutes on long addresses.",
         "named": null
       },
       {
         "id": "H08",
-        "heldOut": true,
+        "set": "held out",
         "title": "Written three days ago, merged just now",
         "truth": "The branch was merged minutes before. Git keeps the time the commit was written.",
         "named": null
       },
       {
         "id": "H10",
-        "heldOut": true,
+        "set": "held out",
         "title": "Major upgrade of the HTTP library",
         "truth": "Version 14 has no CommonJS default export.",
+        "named": null
+      },
+      {
+        "id": "B06",
+        "set": "independent",
+        "title": "Memory leak from cache shipped hours earlier",
+        "truth": "An unbounded Map keeps every result until the process runs out of memory.",
+        "named": null
+      },
+      {
+        "id": "T12",
+        "set": "tuning",
+        "title": "Memory leak shipped the day before",
+        "truth": "The list of recent requests is never trimmed. The crash carries no trace of it.",
         "named": null
       }
     ]
@@ -106,74 +155,128 @@
   "misses": [
     {
       "id": "H02",
-      "heldOut": true,
+      "set": "held out",
       "title": "Python module moved, one import left behind",
       "truth": "The weekly task still imports the old path and only runs once a week.",
       "why": "The error writes the module as scoring.utils.dates, the commit as scoring/utils/dates.py. The ranking puts it first but does not see that they are the same.",
+      "blamed": null,
       "reportRight": true
     },
     {
       "id": "H05",
-      "heldOut": true,
+      "set": "held out",
       "title": "Dropped index makes queries time out hours later",
       "truth": "The customer index was used, and the evening load made it show.",
       "why": "A slow query does not say which index is missing, and the commit was seven hours old.",
+      "blamed": null,
       "reportRight": false
     },
     {
       "id": "H06",
-      "heldOut": true,
+      "set": "held out",
       "title": "Body limit lowered in configuration, blamed on the upload form",
       "truth": "Photos are sent as JSON and exceed 100 kB.",
       "why": "The error was thrown inside a library, and the changed option is not named in it.",
+      "blamed": null,
       "reportRight": false
     },
     {
       "id": "H07",
-      "heldOut": true,
+      "set": "held out",
       "title": "Slow regular expression blocks the event loop",
       "truth": "The expression backtracks for minutes on long addresses.",
       "why": "The stack trace shows the timer that gave up, not the code that was blocking.",
+      "blamed": null,
       "reportRight": false
     },
     {
       "id": "H08",
-      "heldOut": true,
+      "set": "held out",
       "title": "Written three days ago, merged just now",
       "truth": "The branch was merged minutes before. Git keeps the time the commit was written.",
-      "why": "Git keeps the time a commit was written, not when it was deployed. This one looks three days old, so it is not considered.",
+      "why": "PulseBoard goes by the time recorded in the commit and does not know when it was deployed. This one says three days ago, outside the 48 hours it looks at.",
+      "blamed": null,
       "reportRight": false
     },
     {
       "id": "H10",
-      "heldOut": true,
+      "set": "held out",
       "title": "Major upgrade of the HTTP library",
       "truth": "Version 14 has no CommonJS default export.",
-      "why": "The library name, got, is shorter than the four letters the ranking needs to treat a word as a match.",
+      "why": "The error names the library only as the short word got. Even counted, one shared word is too weak to name a commit or lift it into the top 3.",
+      "blamed": null,
       "reportRight": false
     },
     {
+      "id": "B02",
+      "set": "independent",
+      "title": "Go pool size cut, handler refactor looks guilty",
+      "truth": "Pool cut from 40 to 4, so requests queue for a connection. The handler change is only a rename.",
+      "why": "The connection pool was cut in configuration, which is not in the stack trace. A harmless rename had just touched the failing line, so that commit was blamed.",
+      "blamed": "Rename variables in the orders handler",
+      "reportRight": true
+    },
+    {
+      "id": "B05",
+      "set": "independent",
+      "title": "Auth header renamed in gateway; profile page change is newer",
+      "truth": "The API still expects x-user-token.",
+      "why": "The renamed header matched only as separate words (user, token, header), not as one name. That is too weak to name the commit.",
+      "blamed": null,
+      "reportRight": true
+    },
+    {
+      "id": "B06",
+      "set": "independent",
+      "title": "Memory leak from cache shipped hours earlier",
+      "truth": "An unbounded Map keeps every result until the process runs out of memory.",
+      "why": "An out-of-memory crash names no code, so nothing matches, and the commit was hours old.",
+      "blamed": null,
+      "reportRight": false
+    },
+    {
+      "id": "B07",
+      "set": "independent",
+      "title": "React build reads property of undefined after API shape change",
+      "truth": "The response key changed from teams to items, so TeamList maps over undefined.",
+      "why": "The stack trace points into a bundled file without source paths, so it cannot be compared with the changed files.",
+      "blamed": null,
+      "reportRight": true
+    },
+    {
+      "id": "B08",
+      "set": "independent",
+      "title": "PHP library upgrade broke PDF export",
+      "truth": "The major upgrade removed set_paper().",
+      "why": "The cause was a library upgrade in composer.json. A commit to the calling file, which is in the stack trace, was blamed instead.",
+      "blamed": "Put the month in the report filename",
+      "reportRight": true
+    },
+    {
       "id": "T12",
-      "heldOut": false,
+      "set": "tuning",
       "title": "Memory leak shipped the day before",
       "truth": "The list of recent requests is never trimmed. The crash carries no trace of it.",
       "why": "The crash names no file, function or word from the commit, so there is nothing to match.",
+      "blamed": null,
       "reportRight": false
     },
     {
       "id": "T13",
-      "heldOut": false,
+      "set": "tuning",
       "title": "A test-only commit repeats the words of the error",
       "truth": "Links now expire before the email is read.",
       "why": "The commit changed a constant in another file. It shares a folder and one word with the error, which is too little to name it.",
+      "blamed": null,
       "reportRight": true
     },
     {
       "id": "T15",
-      "heldOut": false,
+      "set": "tuning",
       "title": "Rounding helper breaks payments far away",
       "truth": "19.99 * 100 is 1998.9999999999998.",
       "why": "The helper is not in the stack trace, because it returned a wrong value instead of failing.",
+      "blamed": null,
       "reportRight": true
     }
   ]

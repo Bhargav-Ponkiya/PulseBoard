@@ -1,4 +1,6 @@
-import { ALL_CASES, HELD_OUT_CASES, TUNING_CASES } from './cases';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { ALL_CASES, TUNING_CASES, UNSEEN_CASES } from './cases';
 import { commitsOf, isRight, rankCase, totalsOf } from './evaluate';
 import { WHY_MISSED } from './misses';
 import { checkCitations, reportInput } from './reports';
@@ -23,11 +25,11 @@ describe('benchmark cases', () => {
     }
   });
 
-  it('never uses a held-out case for tuning', () => {
-    const tuning = new Set(TUNING_CASES.map((c) => c.errors[0].message));
-    expect(
-      HELD_OUT_CASES.filter((c) => tuning.has(c.errors[0].message)),
-    ).toEqual([]);
+  it('never uses an unseen case for tuning', () => {
+    const work = (c: (typeof ALL_CASES)[number]) =>
+      c.commits.map((x) => x.message);
+    const tuned = new Set(TUNING_CASES.flatMap(work));
+    expect(UNSEEN_CASES.flatMap(work).filter((m) => tuned.has(m))).toEqual([]);
   });
 });
 
@@ -83,5 +85,15 @@ describe('published numbers', () => {
 
   it('are what the code produces today', () => {
     expect(outdated(computeResults(savedAnswers()))).toEqual([]);
+  });
+
+  it('match the counts in the README text', () => {
+    const kinds = (kind: string) =>
+      ALL_CASES.filter((c) => c.kind === kind).length;
+    const readme = readFileSync(join(__dirname, '../README.md'), 'utf8');
+    expect(readme).toContain(`[${ALL_CASES.length} scripted incidents]`);
+    expect(readme).toContain(
+      `${kinds('clear') + kinds('misleading')} caused by a commit (in ${kinds('misleading')} of them another commit looks more suspicious) and ${kinds('no-culprit')} that no commit caused`,
+    );
   });
 });

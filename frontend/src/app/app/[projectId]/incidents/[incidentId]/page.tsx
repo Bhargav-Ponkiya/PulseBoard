@@ -311,6 +311,7 @@ export default function IncidentPage() {
   const canWrite = !user?.isDemo;
   // Incidents from before "likely" was stored always named their first suspect.
   const likely = incident.suspectCommits.find((c) => c.likely ?? c.ref === 'C1');
+  const inReport = incident.suspectCommits.find((c) => c.sha === incident.rca?.suspectCommitSha);
 
   return (
     <div className="space-y-6">
@@ -372,11 +373,14 @@ export default function IncidentPage() {
             <div className="space-y-3">
               {!likely && (
                 <Notice tone="info">
-                  <strong className="font-semibold text-ink">No likely culprit.</strong> Nothing links a recent commit to these errors, so look outside the code first: a provider, the host, a key, or the input. The closest commits are listed below.
+                  <strong className="font-semibold text-ink">No likely culprit.</strong>{' '}
+                  {inReport
+                    ? `The ranking has too little evidence against any commit, but the AI report names ${inReport.ref}. Read its diff before you act on it.`
+                    : 'No recent commit has enough evidence against it, so look outside the code first: a provider, the host, a key, or the input. The closest commits are listed below.'}
                 </Notice>
               )}
               {incident.suspectCommits.map((c) => (
-                <CommitCard key={c.sha} commit={c} likely={c === likely} inReport={c.sha === incident.rca?.suspectCommitSha} />
+                <CommitCard key={c.sha} commit={c} likely={c === likely} inReport={c === inReport} />
               ))}
             </div>
           </Section>

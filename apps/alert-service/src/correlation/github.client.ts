@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommitFile } from '@app/database';
 import { errorMessage } from '@app/common';
-import { MAX_PATCH_LINES } from './commit-diff';
+import { MAX_LISTED_FILES, MAX_PATCH_LINES } from './commit-diff';
 
 export interface GithubCommit {
   sha: string;
@@ -66,15 +66,18 @@ export class GithubClient {
   }
 
   private map(row: ApiCommit): GithubCommit {
-    const files: CommitFile[] = (row.files ?? []).slice(0, 50).map((f) => ({
-      filename: f.filename,
-      status: f.status,
-      additions: f.additions,
-      deletions: f.deletions,
-      patch: f.patch
-        ? f.patch.split('\n').slice(0, MAX_PATCH_LINES).join('\n')
-        : null,
-    }));
+    const files: CommitFile[] = (row.files ?? [])
+      .slice(0, MAX_LISTED_FILES)
+      .map((f) => ({
+        filename: f.filename,
+        status: f.status,
+        additions: f.additions,
+        deletions: f.deletions,
+        patch: f.patch
+          ? f.patch.split('\n').slice(0, MAX_PATCH_LINES).join('\n')
+          : // Read, but without a text diff (an image, a huge file): don't ask again.
+            '',
+      }));
     return {
       sha: row.sha,
       message: row.commit.message.slice(0, 1000),

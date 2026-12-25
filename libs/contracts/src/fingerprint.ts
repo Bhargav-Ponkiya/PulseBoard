@@ -63,14 +63,28 @@ export interface StackFrame {
   line: number | null;
 }
 
-/** Extracts source locations in the order they appear, without library code. Understands `file.ts:48:31` and Python's `File "x.py", line 48`. */
+/**
+ * Extracts source locations in the order they appear, without library code and
+ * repeats. Understands `file.ts:48:31`, Python's `File "x.py", line 48` and
+ * Java's `com.acme.Invoice.total(Invoice.java:91)`.
+ */
 export function extractStackFrames(text: string): StackFrame[] {
   const re =
     /((?:[\w@.-]+\/)*[\w@.-]+\.(?:ts|tsx|js|jsx|mjs|py|go|java|rb|cs|php))\b(?::(\d+)|", line (\d+))?/g;
-  return [...text.matchAll(re)]
-    .map((m) => ({
-      path: m[1].replace(/^\.?\//, ''),
-      line: m[2] || m[3] ? Number(m[2] ?? m[3]) : null,
-    }))
-    .filter((f) => !/node_modules|site-packages/.test(f.path));
+  const frames = new Map<string, StackFrame>();
+  for (const m of text.matchAll(re)) {
+    if (/node_modules|site-packages/.test(m[1])) continue;
+    const line = m[2] || m[3] ? Number(m[2] ?? m[3]) : null;
+    let path = m[1].replace(/^\.?\//, '');
+    // Most containers keep the project in /app, which is not part of its paths.
+    if (text[m.index - 1] === '/') path = path.replace(/^app\//, '');
+    if (path.endsWith('.java') && !path.includes('/')) {
+      const owner = /((?:\w+\.)+)\w+(?:\$\w+)*\.[\w$<>]+\($/.exec(
+        text.slice(Math.max(0, m.index - 200), m.index),
+      );
+      if (owner) path = owner[1].replaceAll('.', '/') + path;
+    }
+    frames.set(`${path}:${line}`, { path, line });
+  }
+  return [...frames.values()];
 }

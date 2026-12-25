@@ -1,4 +1,10 @@
-import { ALL_CASES, HELD_OUT_CASES, TUNING_CASES } from './cases';
+import {
+  ALL_CASES,
+  HELD_OUT_CASES,
+  INDEPENDENT_CASES,
+  TUNING_CASES,
+  UNSEEN_CASES,
+} from './cases';
 import { CaseResult, isRight, rankCase, Totals, totalsOf } from './evaluate';
 import { WHY_MISSED } from './misses';
 import {
@@ -20,39 +26,54 @@ export interface ReportTotals {
 
 export interface Miss {
   id: string;
-  heldOut: boolean;
+  set: CaseSet;
   title: string;
   truth: string;
   why: string;
+  /** Message of the commit that was wrongly blamed, or null when none was named. */
+  blamed: string | null;
   /** Whether the AI report got this one right. */
   reportRight: boolean;
 }
 
 export interface ReportMiss {
   id: string;
-  heldOut: boolean;
+  set: CaseSet;
   title: string;
   truth: string;
   /** Message of the commit the report named, or null. */
   named: string | null;
 }
 
-/** The ranking before this benchmark, on the held-out cases: `npm run benchmark` at commit 5991920. */
+/**
+ * The ranking before this benchmark, from commit 5991920, on the same cases.
+ * There, `npm run benchmark` prints the held-out figures; the independent cases
+ * were added later and scored with that commit's ranking on 2026-12-25.
+ */
 const BEFORE = {
-  rightFirst: 4,
-  rightInTop3: 5,
-  falseBlame: 6,
-  wrongBlamed: 8,
+  heldOut: { rightFirst: 4, rightInTop3: 5, falseBlame: 6, wrongBlamed: 8 },
+  independent: { rightFirst: 1, rightInTop3: 6, falseBlame: 4, wrongBlamed: 7 },
 };
+
+type CaseSet = 'held out' | 'independent' | 'tuning';
 
 /** Everything that is published. */
 export interface Results {
-  ranking: { heldOut: Totals; tuning: Totals; heldOutWithoutDiffs: Totals };
+  ranking: {
+    /** Held out and independent together. */
+    unseen: Totals;
+    heldOut: Totals;
+    independent: Totals;
+    tuning: Totals;
+    unseenWithoutDiffs: Totals;
+  };
   before: typeof BEFORE;
   reports: {
     model: string;
     writtenOn: string;
+    unseen: ReportTotals;
     heldOut: ReportTotals;
+    independent: ReportTotals;
     tuning: ReportTotals;
     refs: number;
     realRefs: number;
@@ -78,7 +99,12 @@ export function computeResults(saved: SavedAnswers): Results {
   const of = (cases: typeof ALL_CASES) =>
     cases.map((c) => ranked.get(c.id) as CaseResult);
   const all = of(ALL_CASES);
-  const heldOut = (r: CaseResult) => HELD_OUT_CASES.includes(r.case);
+  const setOf = (r: CaseResult): CaseSet =>
+    HELD_OUT_CASES.includes(r.case)
+      ? 'held out'
+      : INDEPENDENT_CASES.includes(r.case)
+        ? 'independent'
+        : 'tuning';
 
   const reports = new Map(
     all.map((result) => {
@@ -107,7 +133,7 @@ export function computeResults(saved: SavedAnswers): Results {
   const reportRight = (r: CaseResult) => reportOf(r).blamed === r.case.cause;
   const summary = (r: CaseResult) => ({
     id: r.case.id,
-    heldOut: heldOut(r),
+    set: setOf(r),
     title: r.case.title,
     truth: r.case.truth,
   });
@@ -116,14 +142,19 @@ export function computeResults(saved: SavedAnswers): Results {
     ranking: {
       heldOut: totalsOf(of(HELD_OUT_CASES)),
       tuning: totalsOf(of(TUNING_CASES)),
-      heldOutWithoutDiffs: totalsOf(
-        HELD_OUT_CASES.map((c) => rankCase(c, false)),
-      ),
+      unseen: totalsOf(of(UNSEEN_CASES)),
+      independent: totalsOf(of(INDEPENDENT_CASES)),
+      unseenWithoutDiffs: totalsOf(UNSEEN_CASES.map((c) => rankCase(c, false))),
     },
     before: BEFORE,
     reports: {
       model: saved.model,
       writtenOn: saved.writtenOn,
+      unseen: reportTotals(of(UNSEEN_CASES), (r) => reportOf(r).blamed),
+      independent: reportTotals(
+        of(INDEPENDENT_CASES),
+        (r) => reportOf(r).blamed,
+      ),
       heldOut: reportTotals(of(HELD_OUT_CASES), (r) => reportOf(r).blamed),
       tuning: reportTotals(of(TUNING_CASES), (r) => reportOf(r).blamed),
       refs: sum('refs'),
@@ -144,8 +175,8 @@ export function computeResults(saved: SavedAnswers): Results {
       .map((r) => ({
         ...summary(r),
         why: WHY_MISSED[r.case.id] ?? 'Not explained yet.',
+        blamed: r.ranked.find((x) => x.likely)?.commit.message ?? null,
         reportRight: reportRight(r),
-      }))
-      .sort((a, b) => Number(b.heldOut) - Number(a.heldOut)),
+      })),
   };
 }

@@ -47,7 +47,11 @@ For your own project, create a token under **Settings > Ask from Claude Code** a
 
 ## How often is it right?
 
-[42 scripted incidents](benchmark/cases) with a known cause: 28 caused by a commit (in 14 of them another commit looks more suspicious) and 14 that no commit caused. Each is surrounded by ten ordinary commits. 18 incidents are held out: they were written before the ranking was changed and never used to tune it, so their column is the one to believe.
+[54 scripted incidents](benchmark/cases) with a known cause: 36 caused by a commit (in 18 of them another commit looks more suspicious) and 18 that no commit caused. Each is surrounded by ten ordinary commits, except one where nothing was deployed.
+
+- **Held out:** 18 incidents, written before the ranking was changed and never used to tune it.
+- **Independent:** 12 incidents, written by a separate AI reviewer that had not seen the ranking or the other incidents. The most realistic test here, and the hardest.
+- **Tuning:** 24 incidents the ranking was improved on, so expect it to look good there.
 
 ```bash
 npm ci && npm run benchmark   # reproduces everything below; no keys, database or AI call
@@ -55,42 +59,49 @@ npm ci && npm run benchmark   # reproduces everything below; no keys, database o
 
 <!-- benchmark:start (written by: npm run benchmark -- --write) -->
 
-| Ranking, in code | Held out (18) | Same cases, old ranking | Tuning set (24) |
+| Ranking, in code | Held out (18) | Independent (12) | Tuning (24) |
 |---|---|---|---|
-| Right commit first | **7 of 12** | 4 of 12 | 14 of 16 |
-| Right commit in the top 3 | **7 of 12** | 5 of 12 | 15 of 16 |
-| Innocent commit blamed when none was at fault | **0 of 6** | 6 of 6 | 0 of 8 |
-| Wrong commit blamed when another was at fault | **0 of 12** | 8 of 12 | 0 of 16 |
+| Right commit first | **7 of 12** (was 4) | **3 of 8** (was 1) | 14 of 16 |
+| Right commit in the top 3 | **7 of 12** (was 5) | **7 of 8** (was 6) | 15 of 16 |
+| Innocent commit blamed when none was at fault | **0 of 6** (was 6) | **0 of 4** (was 4) | 0 of 8 |
+| Wrong commit blamed when another was at fault | **0 of 12** (was 8) | **2 of 8** (was 7) | 0 of 16 |
 
-| AI report (`gemini-flash-lite-latest`, 2026-12-25) | Held out | Tuning set |
-|---|---|---|
-| Named the right commit | **7 of 12** | 15 of 16 |
-| Blamed an innocent commit when none was at fault | **0 of 6** | 0 of 8 |
-| Blamed the wrong commit when another was at fault | **0 of 12** | 0 of 16 |
+"Was" is the ranking before this benchmark existed (commit `5991920`), on the same incidents.
 
-**Citations that are real:** 136 of 136 references (E1, C2) and 136 of 137 file names and commit hashes, over all 42 reports; 1 did not exist. Real means that it exists in the evidence, not that it proves the point.
-
-**Without diffs**, when PulseBoard can't read the repository on GitHub, the ranking is worse. Held out: right commit first 5 of 12, innocent commit blamed 2 of 6, wrong commit blamed 1 of 12.
-
-**Where the ranking fails.** In each of these it named nobody:
-
-| Case | What happened | Why it was missed | AI report |
+| AI report (`gemini-flash-lite-latest`, 2026-12-25) | Held out | Independent | Tuning |
 |---|---|---|---|
-| H02 | Python module moved, one import left behind. The weekly task still imports the old path and only runs once a week. | The error writes the module as scoring.utils.dates, the commit as scoring/utils/dates.py. The ranking puts it first but does not see that they are the same. | Got it |
-| H05 | Dropped index makes queries time out hours later. The customer index was used, and the evening load made it show. | A slow query does not say which index is missing, and the commit was seven hours old. | Missed too |
-| H06 | Body limit lowered in configuration, blamed on the upload form. Photos are sent as JSON and exceed 100 kB. | The error was thrown inside a library, and the changed option is not named in it. | Missed too |
-| H07 | Slow regular expression blocks the event loop. The expression backtracks for minutes on long addresses. | The stack trace shows the timer that gave up, not the code that was blocking. | Missed too |
-| H08 | Written three days ago, merged just now. The branch was merged minutes before. Git keeps the time the commit was written. | Git keeps the time a commit was written, not when it was deployed. This one looks three days old, so it is not considered. | Missed too |
-| H10 | Major upgrade of the HTTP library. Version 14 has no CommonJS default export. | The library name, got, is shorter than the four letters the ranking needs to treat a word as a match. | Missed too |
-| T12 | Memory leak shipped the day before. The list of recent requests is never trimmed. The crash carries no trace of it. | The crash names no file, function or word from the commit, so there is nothing to match. | Missed too |
-| T13 | A test-only commit repeats the words of the error. Links now expire before the email is read. | The commit changed a constant in another file. It shares a folder and one word with the error, which is too little to name it. | Got it |
-| T15 | Rounding helper breaks payments far away. 19.99 * 100 is 1998.9999999999998. | The helper is not in the stack trace, because it returned a wrong value instead of failing. | Got it |
+| Named the right commit | **7 of 12** | **7 of 8** | 15 of 16 |
+| Blamed an innocent commit when none was at fault | **0 of 6** | **0 of 4** | 0 of 8 |
+| Blamed the wrong commit when another was at fault | **0 of 12** | **0 of 8** | 0 of 16 |
 
-Cases starting with H are held out (H01 to H18).
+**Citations that are real:** 186 of 186 references (E1, C2) and 110 of 111 file names and commit hashes, over all 54 reports; 1 did not exist. Real means that it exists in the evidence, not that it proves the point.
+
+**Without diffs**, when PulseBoard can't read the repository on GitHub, the ranking is clearly worse. On the 30 held-out and independent incidents: right commit first 6 of 20, wrong commit blamed 6 of 20, innocent commit blamed 4 of 10.
+
+**Where the ranking fails, and why:**
+
+| Case | What happened | Result | Why | AI report |
+|---|---|---|---|---|
+| H02 | Python module moved, one import left behind. The weekly task still imports the old path and only runs once a week. | Named nobody | The error writes the module as scoring.utils.dates, the commit as scoring/utils/dates.py. The ranking puts it first but does not see that they are the same. | Got it |
+| H05 | Dropped index makes queries time out hours later. The customer index was used, and the evening load made it show. | Named nobody | A slow query does not say which index is missing, and the commit was seven hours old. | Missed too |
+| H06 | Body limit lowered in configuration, blamed on the upload form. Photos are sent as JSON and exceed 100 kB. | Named nobody | The error was thrown inside a library, and the changed option is not named in it. | Missed too |
+| H07 | Slow regular expression blocks the event loop. The expression backtracks for minutes on long addresses. | Named nobody | The stack trace shows the timer that gave up, not the code that was blocking. | Missed too |
+| H08 | Written three days ago, merged just now. The branch was merged minutes before. Git keeps the time the commit was written. | Named nobody | PulseBoard goes by the time recorded in the commit and does not know when it was deployed. This one says three days ago, outside the 48 hours it looks at. | Missed too |
+| H10 | Major upgrade of the HTTP library. Version 14 has no CommonJS default export. | Named nobody | The error names the library only as the short word got. Even counted, one shared word is too weak to name a commit or lift it into the top 3. | Missed too |
+| B02 | Go pool size cut, handler refactor looks guilty. Pool cut from 40 to 4, so requests queue for a connection. The handler change is only a rename. | Wrong commit | The connection pool was cut in configuration, which is not in the stack trace. A harmless rename had just touched the failing line, so that commit was blamed. | Got it |
+| B05 | Auth header renamed in gateway; profile page change is newer. The API still expects x-user-token. | Named nobody | The renamed header matched only as separate words (user, token, header), not as one name. That is too weak to name the commit. | Got it |
+| B06 | Memory leak from cache shipped hours earlier. An unbounded Map keeps every result until the process runs out of memory. | Named nobody | An out-of-memory crash names no code, so nothing matches, and the commit was hours old. | Missed too |
+| B07 | React build reads property of undefined after API shape change. The response key changed from teams to items, so TeamList maps over undefined. | Named nobody | The stack trace points into a bundled file without source paths, so it cannot be compared with the changed files. | Got it |
+| B08 | PHP library upgrade broke PDF export. The major upgrade removed set_paper(). | Wrong commit | The cause was a library upgrade in composer.json. A commit to the calling file, which is in the stack trace, was blamed instead. | Got it |
+| T12 | Memory leak shipped the day before. The list of recent requests is never trimmed. The crash carries no trace of it. | Named nobody | The crash names no file, function or word from the commit, so there is nothing to match. | Missed too |
+| T13 | A test-only commit repeats the words of the error. Links now expire before the email is read. | Named nobody | The commit changed a constant in another file. It shares a folder and one word with the error, which is too little to name it. | Got it |
+| T15 | Rounding helper breaks payments far away. 19.99 * 100 is 1998.9999999999998. | Named nobody | The helper is not in the stack trace, because it returned a wrong value instead of failing. | Got it |
+
+H is held out, B independent, T tuning.
 
 <!-- benchmark:end -->
 
-**What this doesn't show.** The incidents are scripted, and the same author wrote them and the ranking, so real incidents will be harder. The sample is small: read counts, not percentages. The AI wrote one report per incident; another run can differ. The reports are saved in [`ai-answers.json`](benchmark/ai-answers.json), and `npm run benchmark:ai -- --country=XX` asks the model again with your own free key.
+**What this doesn't show.** The incidents are scripted, and the author of the ranking wrote the held-out ones, so real incidents will be harder. The sample is small: read counts, not percentages. The AI wrote one report per incident; another run can differ. The reports are saved in [`ai-answers.json`](benchmark/ai-answers.json), and `npm run benchmark:ai -- --country=XX` asks the model again with your own free key.
 
 ## Connect your own service
 
@@ -182,7 +193,7 @@ If a port is taken, move it, e.g. `RABBITMQ_PORT=5673 npm run infra:up`, and upd
 | Command | Covers |
 |---|---|
 | `npm test` | Alert gate, commit scoring, report prompt, region rules, URL guard, MCP quoting and limits, contracts and more |
-| `npm run benchmark` | Ranking accuracy on 42 incidents, and that the published numbers are current |
+| `npm run benchmark` | Ranking accuracy on 54 incidents, and that the published numbers are current |
 | `npm run build:runtime && npm run test:integration` | The built backend against real datastores, including killing it mid-flow, and the MCP server through the official client |
 | `npm run test:e2e --prefix frontend` | Browser tests of the demo, a new client's journey and MCP setup, WCAG A/AA scans of the main pages, 320 px layout |
 

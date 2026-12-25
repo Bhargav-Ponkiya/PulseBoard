@@ -72,7 +72,7 @@ export class CommitCorrelationService {
     const errors = evidence.map((e) => ({
       message: e.message,
       stack: e.stack,
-      firstSeen: new Date(e.firstSeen),
+      began: new Date(e.began ?? e.firstSeen),
     }));
     const complete = await this.withDiffs(
       project,
@@ -100,11 +100,17 @@ export class CommitCorrelationService {
     const fetched = new Map<string, Commit>();
     await Promise.all(
       promising
-        .filter((c) => !c.files.some((f) => f.patch))
+        .filter((c) => !c.files.some((f) => f.patch !== null))
         .map(async (commit) => {
           const detail = await this.github.getCommit(repo, commit.sha);
           if (!detail) return;
-          const { files, additions, deletions } = detail;
+          const { additions, deletions } = detail;
+          // GitHub's answer is cut at MAX_LISTED_FILES; the webhook may know more.
+          const read = new Set(detail.files.map((f) => f.filename));
+          const files = [
+            ...detail.files,
+            ...commit.files.filter((f) => !read.has(f.filename)),
+          ];
           await this.commits.update(
             { id: commit.id },
             { files, additions, deletions },

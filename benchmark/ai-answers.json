@@ -550,23 +550,27 @@
       }
     },
     "T23": {
-      "asked": "a660ad86e0fa",
+      "asked": "31b8c0166a9a",
       "report": {
-        "summary": "The feeds service is failing with a SyntaxError because it attempted to parse HTML (starting with '<') as JSON.",
-        "probableCause": "The feed endpoint is receiving HTML instead of JSON (likely an upstream service error, HTML error page, or incorrect endpoint URL), but the exact root cause cannot be definitively identified from the provided evidence.",
+        "summary": "The feeds service is failing with a JSON syntax error because upstream returned HTML instead of JSON.",
+        "probableCause": "The evidence does not identify a code-level root cause; the error SyntaxError: Unexpected token < in JSON at position 0 indicates that JSON.parse received an HTML response (starting with '<') instead of valid JSON from the feed endpoint.",
         "confidence": "low",
-        "confidenceReason": "The error stack trace clearly shows where the failure occurs, but there is no evidence identifying why HTML is being returned instead of JSON, and no recent commits touch the feeds codebase.",
+        "confidenceReason": "The stack trace points to src/feeds/read-feed.ts:18 (E1), but the recent commit C1 only added logging to that line after the error had already started repeating, and no other code changes explain the malformed upstream response.",
         "citedEvidence": [
           {
             "ref": "E1",
-            "why": "Shows the exact error message and stack trace at src/feeds/read-feed.ts:18:23 where JSON.parse fails on an unexpected '<' token."
+            "why": "Shows the exact error and line number where JSON.parse fails on unexpected HTML input."
+          },
+          {
+            "ref": "C1",
+            "why": "Committed 3 minutes before the incident and touched the exact error line, but the diff only adds logging and was made after the error started repeating."
           }
         ],
         "suspectCommitSha": null,
-        "immediateFix": "Investigate upstream feed dependencies or endpoints to ensure they are returning valid JSON instead of HTML error pages.",
+        "immediateFix": "Check upstream feed providers to ensure they are not returning HTML error pages or maintenance screens instead of JSON payloads.",
         "followUps": [
-          "Add response content-type validation in src/feeds/read-feed.ts before attempting JSON parsing.",
-          "Improve error logging to capture the actual response body when a parse error occurs."
+          "Add error handling around JSON.parse in readFeed to gracefully catch non-JSON responses.",
+          "Verify health and connectivity of external feed URLs."
         ],
         "severity": "major"
       }
@@ -1014,6 +1018,300 @@
         "followUps": [
           "Add more detailed payload logging to identify the offending webhook source",
           "Consider making the date parser more resilient if non-standard dates are expected from certain partners"
+        ],
+        "severity": "major"
+      }
+    },
+    "B01": {
+      "asked": "ca82b377e6e4",
+      "report": {
+        "summary": "The billing service is throwing a TypeError when creating invoices because a recent commit removed the None check for order.discount before subtraction.",
+        "probableCause": "Commit C1 removed the conditional check ensuring order.discount is not None before subtracting it from subtotal in billing/pricing.py, causing a TypeError when order.discount is None.",
+        "confidence": "high",
+        "confidenceReason": "The stack trace in E1 points directly to line 34 of billing/pricing.py where subtraction fails on Decimal and NoneType, and C1's diff shows the exact removal of the None check on that line just 25 minutes prior to the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the TypeError stack trace pointing to billing/pricing.py line 34 attempting to subtract order.discount."
+          },
+          {
+            "ref": "C1",
+            "why": "Shows the commit diff that removed the order.discount is not None check right before the incident."
+          }
+        ],
+        "suspectCommitSha": "40cceb9d55b5a4ee1d05098728baaa8a62a9e826",
+        "immediateFix": "revert 40cceb9d55b5a4ee1d05098728baaa8a62a9e826",
+        "followUps": [
+          "Add a unit test covering invoice total calculation when order.discount is None.",
+          "Ensure type annotations or validations prevent orders with None discounts from reaching pricing calculations improperly."
+        ],
+        "severity": "critical"
+      }
+    },
+    "B02": {
+      "asked": "429e41bbfc92",
+      "report": {
+        "summary": "The orders-api service is failing to list orders due to database connection timeouts caused by a drastic reduction in the maximum allowed database connections.",
+        "probableCause": "Commit C2 lowered the maximum open database connections from 40 to 4 and max idle connections from 20 to 2, causing connection starvation under normal load and resulting in context deadline exceeded errors.",
+        "confidence": "high",
+        "confidenceReason": "Error E1 explicitly shows a timeout waiting for a database connection, and commit C2 explicitly modified database connection pool limits to extremely low values shortly before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the service experiencing context deadline exceeded errors due to timing out waiting for a database connection in OrderStore.List."
+          },
+          {
+            "ref": "C2",
+            "why": "Reduced database SetMaxOpenConns to 4 and SetMaxIdleConns to 2 just before the incident, directly causing connection pool exhaustion."
+          }
+        ],
+        "suspectCommitSha": "aa7be90254e3f8f4e385431a853ffe2458a451e0",
+        "immediateFix": "Revert commit C2 to restore database connection limits to previous higher values.",
+        "followUps": [
+          "Verify database connection pool metrics after reverting C2",
+          "Review database connection sizing guidelines for production"
+        ],
+        "severity": "critical"
+      }
+    },
+    "B03": {
+      "asked": "3be84d23ace4",
+      "report": {
+        "summary": "The shipping service is throwing IllegalArgumentException because the new DPD_EXPRESS delivery option was added to checkout without adding the corresponding enum constant to the Carrier class.",
+        "probableCause": "Commit C1 added DPD_EXPRESS to delivery-options.json, but the Java Carrier enum does not define DPD_EXPRESS, causing Carrier.valueOf() to fail.",
+        "confidence": "high",
+        "confidenceReason": "The stack trace explicitly points to Carrier.valueOf failing on DPD_EXPRESS, and C1 added DPD_EXPRESS to the configuration shortly before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact exception: No enum constant com.acme.shipping.Carrier.DPD_EXPRESS called from LabelService.java:62."
+          },
+          {
+            "ref": "C1",
+            "why": "Introduced DPD_EXPRESS in delivery-options.json without updating the Carrier enum."
+          }
+        ],
+        "suspectCommitSha": "a8e074014e7b77a6ac71bc10238de617ad8972f3",
+        "immediateFix": "Revert C1 or add DPD_EXPRESS to the com.acme.shipping.Carrier enum.",
+        "followUps": [
+          "Add validation tests to ensure delivery options in JSON always match the Carrier enum values."
+        ],
+        "severity": "major"
+      }
+    },
+    "B04": {
+      "asked": "ac61ba7820b6",
+      "report": {
+        "summary": "The accounts service is failing with database errors because a recent migration dropped the phone_number column while application code still queries it.",
+        "probableCause": "Commit C1 removed the phone_number column from the users table via a database migration and schema update, but the model and controller in app/models/user.rb and app/controllers/reminders_controller.rb still attempt to select users.phone_number.",
+        "confidence": "high",
+        "confidenceReason": "The error stack explicitly points to a missing column users.phone_number in app/models/user.rb, and commit C1 explicitly removed that exact column from the database schema right before the incident.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact ActiveRecord::StatementInvalid error for column users.phone_number does not exist coming from app/models/user.rb:47."
+          },
+          {
+            "ref": "C1",
+            "why": "Committed shortly before the incident and removed the phone_number column from the database."
+          }
+        ],
+        "suspectCommitSha": "baba49f45bac9d406fadab101767d2f981db8444",
+        "immediateFix": "Revert commit C1 or deploy a migration to restore the phone_number column and update the application code to stop querying it if it is truly unused.",
+        "followUps": [
+          "Ensure migrations are properly decoupled from code deployments to prevent dropping columns still in active use.",
+          "Add database-backed integration tests that catch missing columns in CI before merging schema changes."
+        ],
+        "severity": "critical"
+      }
+    },
+    "B05": {
+      "asked": "9b687b339b30",
+      "report": {
+        "summary": "The web service experienced an outage of 401 Unauthorized errors because an internal HTTP client header was renamed, causing downstream authentication requests to omit the expected token.",
+        "probableCause": "Commit C2 standardized internal header names by changing 'x-user-token' to 'x-auth-token' in src/server/http-client.ts, while downstream services or requests still expect 'x-user-token' (E2), triggering a 401 failure in loadProfile (E1).",
+        "confidence": "high",
+        "confidenceReason": "The stack trace shows the failure occurring in loadProfile when calling axios (E1), and error E2 explicitly reports a missing 'x-user-token' header. Commit C2 modified http-client.ts precisely at the headers definition, replacing 'x-user-token' with 'x-auth-token'.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the 401 error occurring in loadProfile via axios."
+          },
+          {
+            "ref": "E2",
+            "why": "Explicitly identifies the missing 'x-user-token' header causing the auth failure."
+          },
+          {
+            "ref": "C2",
+            "why": "Changed the header name from 'x-user-token' to 'x-auth-token' right before the incident."
+          }
+        ],
+        "suspectCommitSha": "64eb2338c4037dd96d7befd75cd5bd93ce465c7a",
+        "immediateFix": "revert 64eb2338c4037dd96d7befd75cd5bd93ce465c7a",
+        "followUps": [
+          "Verify if downstream APIs have been updated to accept x-auth-token before reapplying header standardization.",
+          "Add integration tests covering internal API client header transmission."
+        ],
+        "severity": "critical"
+      }
+    },
+    "B06": {
+      "asked": "bac1ff3fcce6",
+      "report": {
+        "summary": "The search service experienced a user-facing outage due to a JavaScript heap out of memory error.",
+        "probableCause": "The evidence does not identify a specific code or configuration cause for the memory exhaustion.",
+        "confidence": "low",
+        "confidenceReason": "We see the out-of-memory crash in E1, but none of the recent commits or evidence explain the memory leak or excessive allocation.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory crash."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Restart the search service or increase the Node.js max old space size.",
+        "followUps": [
+          "Capture a heap dump during startup or high load to identify the memory consumer",
+          "Review recent memory usage patterns on the search service"
+        ],
+        "severity": "critical"
+      }
+    },
+    "B07": {
+      "asked": "de2a3139e098",
+      "report": {
+        "summary": "The dashboard service is throwing TypeError: Cannot read properties of undefined (reading 'map') in TeamList during GET /teams.",
+        "probableCause": "Commit C2 changed the response format of the teams endpoint from `{ teams }` to `{ items, page }`, while the frontend component TeamList likely still expects the previous property name and is attempting to call `.map()` on an undefined value.",
+        "confidence": "medium",
+        "confidenceReason": "The timing and diff of C2 directly match a change to the /teams endpoint structure, but there is no direct stack trace pointing to frontend files since it fails in a minified server chunk.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the TypeError occurring at TeamList during GET /teams."
+          },
+          {
+            "ref": "C2",
+            "why": "Modified the /teams endpoint response payload structure from { teams } to { items, page } shortly before the incident."
+          }
+        ],
+        "suspectCommitSha": "8b5cab5ed4cef7299d9edce7d8444aa2939f5a1f",
+        "immediateFix": "Revert C2 or update the frontend TeamList component to read the new 'items' property instead of the old 'teams' property.",
+        "followUps": [
+          "Add API response validation contract tests between frontend and backend.",
+          "Improve frontend error handling for undefined collection properties."
+        ],
+        "severity": "critical"
+      }
+    },
+    "B08": {
+      "asked": "c09ef1aa9896",
+      "report": {
+        "summary": "An uncaught fatal error occurred in the reports service due to a call to an undefined method on the Dompdf object after a major package upgrade.",
+        "probableCause": "Commit C2 updated dompdf/dompdf from version ^1.2 to ^3.0, breaking the deprecated method call set_paper() used in PdfExporter.php.",
+        "confidence": "high",
+        "confidenceReason": "The error stack trace explicitly points to PdfExporter.php calling set_paper(), and C2 updated the dompdf package version where this method was removed or renamed.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the fatal error 'Call to undefined method Dompdf\\Dompdf::set_paper()' in /var/www/app/Services/PdfExporter.php:29."
+          },
+          {
+            "ref": "C2",
+            "why": "Upgraded dompdf/dompdf from ^1.2 to ^3.0, introducing API incompatibilities."
+          }
+        ],
+        "suspectCommitSha": "db7e74467dd0a470f55a9e51642ce916e3204c9c",
+        "immediateFix": "Revert C2 or update PdfExporter.php to use the modern dompdf v3 method equivalent for setting paper size.",
+        "followUps": [
+          "Update PdfExporter.php to use compatible methods for dompdf v3.",
+          "Run full test suite on report generation before upgrading PDF libraries."
+        ],
+        "severity": "critical"
+      }
+    },
+    "B09": {
+      "asked": "ed9e829841f5",
+      "report": {
+        "summary": "The checkout service is failing because the external payment provider is returning 503 Service Unavailable.",
+        "probableCause": "An external outage or failure in the payment provider is causing requests from PaymentClient to fail with 503 Service Unavailable.",
+        "confidence": "low",
+        "confidenceReason": "The error stack clearly indicates an external payment provider 503 response, but there is no direct evidence identifying code changes or internal bugs as the root cause.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows 150 errors stating 'Payment provider returned 503 Service Unavailable' originating from PaymentClient.request."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Contact the payment provider to check their status and investigate external downtime.",
+        "followUps": [
+          "Monitor payment provider status page",
+          "Implement circuit breaking and fallback messaging for payment provider outages"
+        ],
+        "severity": "critical"
+      }
+    },
+    "B10": {
+      "asked": "bb712616b38f",
+      "report": {
+        "summary": "The inventory service is experiencing a critical failure because the database disk is full.",
+        "probableCause": "The PostgreSQL database has run out of disk space, preventing writes during stock movement recording.",
+        "confidence": "high",
+        "confidenceReason": "The error message explicitly states 'No space left on device' with a psycopg2.errors.DiskFull exception.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Explicitly shows the DiskFull error when executing an insert statement in stock.py."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Free up disk space on the database server or expand the storage volume.",
+        "followUps": [
+          "Set up disk usage monitoring and alerts before the volume fills up completely.",
+          "Review database retention policies or vacuum/cleanup procedures."
+        ],
+        "severity": "critical"
+      }
+    },
+    "B11": {
+      "asked": "13b08ff779b9",
+      "report": {
+        "summary": "The sync-worker is failing to fetch stock feeds due to an expired TLS certificate on the partner endpoint.",
+        "probableCause": "The external partner service (feeds.partner.example) has presented an expired TLS certificate, causing the HTTP client to fail verification. The recent commits do not relate to certificate management or validation.",
+        "confidence": "high",
+        "confidenceReason": "The error message explicitly points to an x509 certificate expiration during TLS verification for the external endpoint, which is independent of code changes.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows the exact error message regarding certificate expiration or invalidity when connecting to the partner feed URL."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Contact the external partner (feeds.partner.example) immediately to renew and replace their expired TLS certificate.",
+        "followUps": [
+          "Verify certificate expiration dates for all external dependencies and set up proactive monitoring alerts."
+        ],
+        "severity": "major"
+      }
+    },
+    "B12": {
+      "asked": "0121f3f278b4",
+      "report": {
+        "summary": "The notifications service is failing with 429 Too Many Requests errors due to exceeding the messaging rate limit.",
+        "probableCause": "The evidence does not identify a specific code change or root cause for the rate limit being exceeded.",
+        "confidence": "low",
+        "confidenceReason": "Errors are clearly identified in the SmsGateway, but no recent commit diff explains an increase in traffic or volume.",
+        "citedEvidence": [
+          {
+            "ref": "E1",
+            "why": "Shows 429 Too Many Requests from SmsGateway.send."
+          }
+        ],
+        "suspectCommitSha": null,
+        "immediateFix": "Investigate upstream traffic volume or external SMS gateway quotas.",
+        "followUps": [
+          "Check upstream callers to see if notification volume spiked.",
+          "Review external SMS gateway rate limits and quotas."
         ],
         "severity": "major"
       }

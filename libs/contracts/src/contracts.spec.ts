@@ -17,9 +17,9 @@ describe('stack frames', () => {
       'at com.acme.D.run(D.java:91)',
     ].join('\n');
     expect(extractStackFrames(stack)).toEqual([
-      { path: 'app/src/a.ts', line: 12 },
+      { path: 'src/a.ts', line: 12 },
       { path: 'app/c.py', line: 58 },
-      { path: 'D.java', line: 91 },
+      { path: 'com/acme/D.java', line: 91 },
     ]);
   });
 

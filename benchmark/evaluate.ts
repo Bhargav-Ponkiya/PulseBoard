@@ -74,9 +74,7 @@ export function rankCase(item: BenchmarkCase, diffs = true): CaseResult {
   const errors = item.errors.map((e) => ({
     message: e.message,
     stack: e.stack,
-    firstSeen: new Date(
-      INCIDENT_AT.getTime() - e.firstSeenMinutesBefore * 60000,
-    ),
+    began: new Date(INCIDENT_AT.getTime() - e.firstSeenMinutesBefore * 60000),
   }));
   let known = full.map((c) => ({
     ...c,

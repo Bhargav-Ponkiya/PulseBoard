@@ -17,7 +17,7 @@ const { ranking, reports, misses } = accuracy;
 
 /** Published accuracy figures and every miss. The numbers come from `npm run benchmark` in the repository. */
 export default function AccuracyPage() {
-  const total = ranking.heldOut.cases + ranking.tuning.cases;
+  const total = ranking.unseen.cases + ranking.tuning.cases;
   const reportOnlyMisses = reports.misses.filter((r) => !misses.some((m) => m.id === r.id));
   return (
     <>
@@ -37,12 +37,12 @@ export default function AccuracyPage() {
         </Link>
         <h1 className="mt-4 font-display text-4xl font-semibold tracking-tight sm:text-5xl">How often is it right?</h1>
         <p className="mt-5 max-w-2xl text-base leading-relaxed text-ink-2">
-          We wrote {total} incidents whose cause is known, and kept {ranking.heldOut.cases} of them aside. Those were never used to improve the ranking, so they show best what to expect on an incident PulseBoard has not seen.
+          We measured it on {total} scripted incidents whose cause is known. These figures are for the {ranking.unseen.cases} that were never used to improve the ranking. {ranking.independent.cases} of those come from a separate AI reviewer that had not seen the ranking, and they are the hardest: right commit first in {ranking.independent.rightFirst} of {ranking.independent.withCause}.
         </p>
 
         <AccuracyFigures className="mt-8" />
         <p className="mt-3 text-sm leading-relaxed text-ink-3">
-          In {ranking.heldOut.wrongBlamed} of {ranking.heldOut.withCause} it blamed the wrong commit. In the other misses it named nobody, which costs you time but doesn’t send you after a colleague’s innocent change.
+          In the other misses it named nobody, which costs you time but doesn’t send you after a colleague’s innocent change.
         </p>
 
         <section className="mt-14" aria-labelledby="misses">
@@ -53,12 +53,12 @@ export default function AccuracyPage() {
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <h3 className="text-[15px] font-semibold text-ink">{m.title}</h3>
                   <span className="text-2xs text-ink-3">
-                    {m.id} · {m.heldOut ? 'held out' : 'tuning set'}
+                    {m.id} · {m.set}
                   </span>
                 </div>
                 <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{m.truth}</p>
                 <p className="mt-1.5 text-sm leading-relaxed text-ink-3">
-                  <span className="text-ink-2">Why it was missed:</span> {m.why}
+                  <span className="text-ink-2">{m.blamed ? `Blamed “${m.blamed}” instead:` : 'Named nobody:'}</span> {m.why}
                 </p>
                 {m.reportRight && <p className="mt-1.5 text-sm text-ok">The AI report did name the right commit.</p>}
               </li>
@@ -69,7 +69,7 @@ export default function AccuracyPage() {
         <section className="mt-14" aria-labelledby="reports">
           <h2 id="reports" className="font-display text-2xl font-semibold tracking-tight">The AI report</h2>
           <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-2">
-            Gemini reads what the ranking collected and writes the report. On the held-out incidents it named the right commit in {reports.heldOut.rightBlamed} of {reports.heldOut.withCause}, and blamed an innocent one in {reports.heldOut.falseBlame} of {reports.heldOut.withoutCause}. Over all {total} reports, {reports.realRefs} of {reports.refs} references to evidence were real, and so were {reports.realNames} of {reports.names} file names and commit hashes. Real means that it exists, not that it proves the point.
+            Gemini reads what the ranking collected and writes the report. On the {ranking.unseen.cases} unseen incidents it named the right commit in {reports.unseen.rightBlamed} of {reports.unseen.withCause}, the wrong one in {reports.unseen.wrongBlamed}, and blamed an innocent one in {reports.unseen.falseBlame} of {reports.unseen.withoutCause}. Over all {total} reports, {reports.realRefs} of {reports.refs} references to evidence were real, and so were {reports.realNames} of {reports.names} file names and commit hashes. Real means that it exists, not that it proves the point.
           </p>
           <p className="mt-2 text-xs text-ink-3">
             {reports.model}, {reports.writtenOn}, one report per incident.
@@ -91,10 +91,10 @@ export default function AccuracyPage() {
         <section className="mt-14" aria-labelledby="limits">
           <h2 id="limits" className="font-display text-2xl font-semibold tracking-tight">What these numbers don’t show</h2>
           <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-relaxed text-ink-2">
-            <li>The incidents are scripted, not real ones, and the ranking’s author wrote them. Real incidents are messier.</li>
+            <li>The incidents are scripted, not real ones, and the ranking’s author wrote most of them. Real incidents are messier.</li>
             <li>The sample is small, so read them as counts, not percentages.</li>
             <li>
-              They assume that PulseBoard can read the repository’s diffs on GitHub. Without them, the right commit came first in {ranking.heldOutWithoutDiffs.rightFirst} of {ranking.heldOutWithoutDiffs.withCause}, and an innocent one was blamed in {ranking.heldOutWithoutDiffs.falseBlame} of {ranking.heldOutWithoutDiffs.withoutCause}.
+              They assume that PulseBoard can read the repository’s diffs on GitHub. Without them, the right commit came first in {ranking.unseenWithoutDiffs.rightFirst} of {ranking.unseenWithoutDiffs.withCause}, the wrong one was blamed in {ranking.unseenWithoutDiffs.wrongBlamed}, and an innocent one in {ranking.unseenWithoutDiffs.falseBlame} of {ranking.unseenWithoutDiffs.withoutCause}.
             </li>
           </ul>
         </section>

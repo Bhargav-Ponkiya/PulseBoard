@@ -38,6 +38,8 @@ export interface EvidenceItem {
   message: string;
   count: number;
   firstSeen: string;
+  /** Third occurrence in the evidence window: a stray earlier error doesn't count as the start. */
+  began?: string;
   lastSeen: string;
   sampleLogId: string;
   stack: string | null;

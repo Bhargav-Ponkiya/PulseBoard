@@ -82,4 +82,31 @@ describe('CommitCorrelationService', () => {
     expect(suspects[0]).toMatchObject({ likely: false, diffExcerpt: null });
     expect(update).not.toHaveBeenCalled();
   });
+
+  it('keeps the files a cut-off GitHub answer leaves out, and asks once', async () => {
+    const { service, getCommit, update } = setup(null);
+    getCommit.mockResolvedValue({
+      files: [
+        {
+          ...file,
+          filename: 'logo.png',
+          additions: 0,
+          deletions: 0,
+          patch: '',
+        },
+      ],
+      additions: 0,
+      deletions: 0,
+    });
+    const [suspect] = await service.correlate(project, startedAt, []);
+    expect(suspect.files.map((f) => f.filename)).toEqual([
+      'logo.png',
+      'src/cart/totals.ts',
+    ]);
+    expect(update).toHaveBeenCalledTimes(1);
+
+    const again = setup('');
+    await again.service.correlate(project, startedAt, []);
+    expect(again.getCommit).not.toHaveBeenCalled();
+  });
 });
