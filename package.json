@@ -4,7 +4,7 @@
   "description": "Open-source incident correlation: from error spike to suspect commit and root-cause report",
   "author": "",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "build": "nest build api-gateway && nest build poller-service && nest build ingestor-service && nest build alert-service && nest build runtime",
     "build:runtime": "nest build runtime",

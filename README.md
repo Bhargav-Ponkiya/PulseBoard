@@ -112,3 +112,7 @@ Integration and browser tests need the Docker datastores and wipe only their own
 NestJS 11, TypeScript, RabbitMQ, PostgreSQL (TypeORM), MongoDB Atlas Vector Search (Mongoose), Redis, Gemini through the Vercel AI SDK, Next.js 14, Tailwind CSS, Playwright, Docker, GitHub Actions.
 
 Deployment, environment variables and free-tier limits: [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## License
+
+[MIT](LICENSE)
