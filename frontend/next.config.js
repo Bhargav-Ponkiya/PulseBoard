@@ -9,8 +9,17 @@ if (process.env.VERCEL && !process.env.API_PROXY_TARGET) {
 }
 const apiTarget = (process.env.API_PROXY_TARGET || 'http://localhost:3001').replace(/\/$/, '');
 
+const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:3000');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Derived, so API_PROXY_TARGET is the only address to set.
+  env: {
+    NEXT_PUBLIC_API_URL: apiTarget,
+    NEXT_PUBLIC_SITE_URL: siteUrl,
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   async rewrites() {

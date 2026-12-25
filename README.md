@@ -65,7 +65,8 @@ They are separate NestJS applications that pass events through RabbitMQ. On free
 - **Delivery.** Queues are durable and messages are acknowledged after processing. Failures retry with backoff (1, 5, 15, 60 s), then go to a dead-letter queue. Handlers are idempotent, so a redelivery changes nothing. [`message-processor.service.ts`](libs/rabbitmq/src/message-processor.service.ts)
 - **Alerting exactly once across a crash.** The gate is an atomic Redis claim and the trigger ID derives from the log batch, so a crash between claiming and publishing cannot lose or double an incident. [`error-rate.evaluator.ts`](apps/ingestor-service/src/signals/error-rate.evaluator.ts)
 - **Monitors cannot reach private networks.** Addresses are checked after DNS resolution and on every redirect. [`url-guard.ts`](libs/common/src/security/url-guard.ts)
-- **Rate limits count visitors, not the proxy.** The website vouches for the visitor's IP with a shared secret. [`visitor-ip.middleware.ts`](libs/common/src/rate-limit/visitor-ip.middleware.ts)
+- **Rate limits count visitors, not the proxy.** The website vouches for the visitor's IP and country with a shared secret. [`visitor.middleware.ts`](libs/common/src/region/visitor.middleware.ts)
+- **No AI where Gemini's free plan may not be used.** Its terms exclude users in the EEA, UK and Switzerland, among others. Every model call needs the country of the person it works for, background jobs included; if it is restricted or unknown, no call is made. Visitors still get the ranked suspects and a saved demo report, and one line says why. [`region.ts`](libs/common/src/region/region.ts), [`ai-region.service.ts`](libs/ai/src/ai-region.service.ts)
 - **It monitors itself.** With `SELF_PROJECT_ID` set, PulseBoard's own errors and dead letters open incidents in PulseBoard.
 
 ## Measured
@@ -101,7 +102,7 @@ If a port is taken, move it, e.g. `RABBITMQ_PORT=5673 npm run infra:up`, and upd
 
 | Command | Covers |
 |---|---|
-| `npm test` | Alert gate, commit scoring, report prompt, URL guard, contracts and more |
+| `npm test` | Alert gate, commit scoring, report prompt, region rules, URL guard, contracts and more |
 | `npm run build:runtime && npm run test:integration` | The built backend against real datastores, including killing it mid-flow |
 | `npm run test:e2e --prefix frontend` | Browser tests of the demo and a new client's journey, WCAG A/AA scans of the main pages, 320 px layout |
 

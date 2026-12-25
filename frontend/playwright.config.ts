@@ -14,7 +14,8 @@ export default defineConfig({
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
-  use: { baseURL: site, trace: 'retain-on-failure', reducedMotion: 'reduce' },
+  // Vercel sets this header in production; it overwrites whatever a browser sends.
+  use: { extraHTTPHeaders: { 'x-vercel-ip-country': 'IN' }, baseURL: site, trace: 'retain-on-failure', reducedMotion: 'reduce' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
@@ -29,7 +30,7 @@ export default defineConfig({
       command: 'npx next build && npx next start -p 3100',
       url: site,
       timeout: 240_000,
-      env: { PROXY_SECRET: 'integration-test-proxy-secret', API_PROXY_TARGET: api, NEXT_PUBLIC_API_URL: api, NEXT_PUBLIC_SITE_URL: site },
+      env: { PROXY_SECRET: 'integration-test-proxy-secret', API_PROXY_TARGET: api },
     },
   ],
 });

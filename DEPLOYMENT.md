@@ -16,10 +16,12 @@ Pick regions close to Render's Oregon region. Tables, indexes and the vector sea
 
 ## 2. Render
 
-1. **New > Blueprint**, choose this repository. Render reads [`render.yaml`](render.yaml).
-2. Fill in the values it asks for (marked "you" below). Secrets are generated.
-3. After the first deploy, copy the service URL into `PUBLIC_API_URL`.
-4. Open `<service URL>/status`. All four services and dependencies should be `ok`.
+The repository must be on GitHub first. For the live site, pushing before the Vercel step is safe: without `API_PROXY_TARGET` its build fails and the old version stays up.
+
+1. **New > Blueprint**, then **Connect** next to this repository. Render reads [`render.yaml`](render.yaml).
+2. Fill in the values marked "you" below and click **Deploy Blueprint**. Render asks for them only this first time; later, change them under the service's **Environment**.
+3. Open `<service URL>/status`. All four services and dependencies should be `ok`.
+4. Copy `PROXY_SECRET` from **Environment** for the next step.
 
 Later pushes to `main` deploy only when CI passes. If you have the older four-service setup, suspend those services once this one works: all free services share the same hours.
 
@@ -27,30 +29,31 @@ Later pushes to `main` deploy only when CI passes. If you have the older four-se
 |---|---|---|
 | `DATABASE_URL`, `MONGODB_URI`, `REDIS_URL`, `RABBITMQ_URL` | you | Datastores |
 | `GEMINI_API_KEY` | you | Reports and embeddings |
-| `FRONTEND_URL` | you | Website origin, for CORS and links in notifications. Comma-separate several |
-| `PUBLIC_API_URL` | you | This service's own URL, shown in setup instructions |
-| `PROXY_SECRET` | you | 16+ random characters, the same on Vercel. Without it all visitors share one rate limit |
+| `FRONTEND_URL` | blueprint | Website origin, for CORS and links in notifications. Change it in `render.yaml` for your own copy; comma-separate several |
+| `PROXY_SECRET` | Render | Generated. Needed on Vercel too: it proves which visitor and country a request comes from. Without it all visitors share one rate limit and AI is off for everyone |
 | `JWT_SECRET`, `JWT_REFRESH_SECRET`, `ENCRYPTION_KEY`, `INTERNAL_SECRET` | Render | Generated. Changing `ENCRYPTION_KEY` makes stored webhook secrets unreadable |
 | `PORT`, `API_GATEWAY_URL`, `INGEST_PROXY_TARGET`, `SERVICE_HEALTH_URLS` | blueprint | Loopback wiring between the four services |
 | `DEMO_ENABLED` | blueprint | `false` pauses the public demo and says so |
 | `COOKIE_SECURE`, `TRUST_PROXY`, `LOG_LEVEL` | blueprint | Production settings |
 
-Optional: `GROQ_API_KEY` (fallback model), `GITHUB_TOKEN` (diffs from private repositories), `SELF_PROJECT_ID` (send PulseBoard's own errors to one of its projects), and limits such as `AI_RCA_DAILY_LIMIT`, `AI_DEMO_RCA_DAILY_LIMIT` and `DEMO_SIMULATIONS_PER_IP_PER_HOUR`. Every variable, with its default, is in [`libs/config/src/env.ts`](libs/config/src/env.ts); a missing or invalid one stops startup with its name.
+Optional: `GROQ_API_KEY` (fallback model), `GITHUB_TOKEN` (diffs from private repositories), `SELF_PROJECT_ID` (send PulseBoard's own errors to one of its projects), `PUBLIC_API_URL` (only outside Render, which provides it), and limits such as `AI_RCA_DAILY_LIMIT`, `AI_DEMO_RCA_DAILY_LIMIT` and `DEMO_SIMULATIONS_PER_IP_PER_HOUR`. Every variable, with its default, is in [`libs/config/src/env.ts`](libs/config/src/env.ts); a missing or invalid one stops startup with its name.
+
+**Region gate.** Google's [terms](https://ai.google.dev/gemini-api/terms) don't allow the free Gemini plan for users in the EEA, UK or Switzerland, or outside its [available regions](https://ai.google.dev/gemini-api/docs/available-regions). Vercel tells the API each visitor's country, and no model is called for restricted or unknown ones. Background work follows the project owner's latest sign-in. Set `REGION_GATE=false` only on a paid Gemini plan.
 
 ## 3. Vercel
 
-Import the repository with **Root Directory** `frontend`, then set these for Production and redeploy:
+Import the repository with **Root Directory** `frontend`. In the project's **Environment Variables**, add these two for Production, then redeploy (**Deployments**, the latest production deployment, **⋯ > Redeploy**):
 
 | Variable | Value |
 |---|---|
 | `API_PROXY_TARGET` | The Render service URL. The build fails without it, so a bad deploy never replaces a good one |
-| `NEXT_PUBLIC_API_URL` | The same URL, for the live stream |
-| `NEXT_PUBLIC_SITE_URL` | The website's own URL |
-| `PROXY_SECRET` | The same value as on Render |
+| `PROXY_SECRET` | The value from Render |
+
+To check: `<site>/api/region` should show your country.
 
 ## 4. Free-tier limits
 
-Checked against each provider's documentation on 24 December 2026.
+Checked against each provider's documentation on 25 December 2026.
 
 | Service | Limit that matters | When unused | Kept alive by |
 |---|---|---|---|
