@@ -1,11 +1,35 @@
 import { createEnvelope, parseEnvelope, PoisonMessageError } from './envelope';
 import {
   extractFilePaths,
+  extractStackFrames,
   fingerprintMessage,
   normalizeMessage,
 } from './fingerprint';
 
 const PROJECT = '3f2b8c1e-6a4d-4e0b-9b1a-2c3d4e5f6a7b';
+
+describe('stack frames', () => {
+  it('reads paths and lines from Node, Python and Java traces, without libraries', () => {
+    const stack = [
+      'at f (/app/src/a.ts:12:3)',
+      'at g (node_modules/x/b.js:1:1)',
+      'File "app/c.py", line 58, in h',
+      'at com.acme.D.run(D.java:91)',
+    ].join('\n');
+    expect(extractStackFrames(stack)).toEqual([
+      { path: 'app/src/a.ts', line: 12 },
+      { path: 'app/c.py', line: 58 },
+      { path: 'D.java', line: 91 },
+    ]);
+  });
+
+  it('stays fast on long, hostile text', () => {
+    const started = Date.now();
+    for (const unit of ['a', 'a/', 'a.', 'a.ts', '", line 1'])
+      extractStackFrames(unit.repeat(5000 / unit.length));
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
 
 describe('fingerprints', () => {
   it('groups the same error with different ids, numbers and urls', () => {

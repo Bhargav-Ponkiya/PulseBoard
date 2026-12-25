@@ -54,6 +54,8 @@ export interface SuspectCommit {
   committedAt: string;
   minutesBeforeIncident: number;
   score: number;
+  /** The likely cause, by evidence and not only by timing. Missing on incidents from before this was decided. */
+  likely?: boolean;
   reasons: string[];
   files: Array<{
     filename: string;

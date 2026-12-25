@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CommitFile } from '@app/database';
 import { errorMessage } from '@app/common';
+import { MAX_PATCH_LINES } from './commit-diff';
 
 export interface GithubCommit {
   sha: string;
@@ -29,8 +30,6 @@ interface ApiCommit {
     patch?: string;
   }>;
 }
-
-const PATCH_LINES = 40;
 
 /**
  * Minimal GitHub REST client (fetch, no SDK). Works without a token for public
@@ -73,7 +72,7 @@ export class GithubClient {
       additions: f.additions,
       deletions: f.deletions,
       patch: f.patch
-        ? f.patch.split('\n').slice(0, PATCH_LINES).join('\n')
+        ? f.patch.split('\n').slice(0, MAX_PATCH_LINES).join('\n')
         : null,
     }));
     return {

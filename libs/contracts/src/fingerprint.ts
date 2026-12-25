@@ -56,3 +56,21 @@ export function extractFilePaths(text: string): string[] {
   }
   return [...found];
 }
+
+/** A place in the source code named by a stack trace. */
+export interface StackFrame {
+  path: string;
+  line: number | null;
+}
+
+/** Extracts source locations in the order they appear, without library code. Understands `file.ts:48:31` and Python's `File "x.py", line 48`. */
+export function extractStackFrames(text: string): StackFrame[] {
+  const re =
+    /((?:[\w@.-]+\/)*[\w@.-]+\.(?:ts|tsx|js|jsx|mjs|py|go|java|rb|cs|php))\b(?::(\d+)|", line (\d+))?/g;
+  return [...text.matchAll(re)]
+    .map((m) => ({
+      path: m[1].replace(/^\.?\//, ''),
+      line: m[2] || m[3] ? Number(m[2] ?? m[3]) : null,
+    }))
+    .filter((f) => !/node_modules|site-packages/.test(f.path));
+}

@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, Repository } from 'typeorm';
 import { Commit, EvidenceItem, Project, SuspectCommit } from '@app/database';
-import { CORRELATION_LOOKBACK_HOURS, scoreCommits } from './commit-correlation';
+import {
+  CORRELATION_LOOKBACK_HOURS,
+  MAX_DIFF_REQUESTS,
+  scoreCommits,
+} from './commit-correlation';
 import { GithubClient } from './github.client';
 
 const DIFF_EXCERPT_LINES = 30;
@@ -18,7 +22,8 @@ export class CommitCorrelationService {
   /**
    * Loads commits from the lookback window (pulling them from GitHub when the
    * project has a repository but no webhook data), scores them against the
-   * evidence, and enriches the top candidates with their diffs.
+   * evidence, and marks the likely cause if there is one. Diffs are fetched
+   * before the final ranking, because the ranking reads them.
    */
   async correlate(
     project: Project,
@@ -65,39 +70,26 @@ export class CommitCorrelationService {
       }
     }
 
-    const ranked = scoreCommits(
-      startedAt,
+    const errors = evidence.map((e) => ({
+      message: e.message,
+      stack: e.stack,
+      firstSeen: new Date(e.firstSeen),
+    }));
+    const complete = await this.withDiffs(
+      project,
       candidates,
-      evidence.map((e) => ({ message: e.message, stack: e.stack })),
+      scoreCommits(startedAt, candidates, errors, MAX_DIFF_REQUESTS).map(
+        (s) => s.commit,
+      ),
     );
 
     const result: SuspectCommit[] = [];
-    for (const [index, item] of ranked.entries()) {
-      let commit = item.commit;
-      // Push webhooks list the changed files but never their diffs.
-      const hasDiff = commit.files.some((f) => f.patch);
-      if (!hasDiff && project.githubRepo && !project.isDemo) {
-        const detail = await this.github.getCommit(
-          project.githubRepo,
-          commit.sha,
-        );
-        if (detail) {
-          await this.commits.update(
-            { id: commit.id },
-            {
-              files: detail.files,
-              additions: detail.additions,
-              deletions: detail.deletions,
-            },
-          );
-          commit = {
-            ...commit,
-            files: detail.files,
-            additions: detail.additions,
-            deletions: detail.deletions,
-          };
-        }
-      }
+    for (const [index, item] of scoreCommits(
+      startedAt,
+      complete,
+      errors,
+    ).entries()) {
+      const commit = item.commit;
       result.push({
         ref: `C${index + 1}`,
         sha: commit.sha,
@@ -108,6 +100,7 @@ export class CommitCorrelationService {
         committedAt: commit.committedAt.toISOString(),
         minutesBeforeIncident: item.minutesBeforeIncident,
         score: item.score,
+        likely: item.likely,
         reasons: item.reasons,
         files: commit.files.map((f) => ({
           filename: f.filename,
@@ -119,6 +112,36 @@ export class CommitCorrelationService {
       });
     }
     return result;
+  }
+
+  /**
+   * Returns the candidates with the diffs of the promising ones filled in from
+   * GitHub. Push webhooks list the changed files but never their diffs, and
+   * GitHub's commit list has neither.
+   */
+  private async withDiffs(
+    project: Project,
+    candidates: Commit[],
+    promising: Commit[],
+  ): Promise<Commit[]> {
+    const repo = project.githubRepo;
+    if (!repo || project.isDemo) return candidates;
+    const fetched = new Map<string, Commit>();
+    await Promise.all(
+      promising
+        .filter((c) => !c.files.some((f) => f.patch))
+        .map(async (commit) => {
+          const detail = await this.github.getCommit(repo, commit.sha);
+          if (!detail) return;
+          const { files, additions, deletions } = detail;
+          await this.commits.update(
+            { id: commit.id },
+            { files, additions, deletions },
+          );
+          fetched.set(commit.id, { ...commit, files, additions, deletions });
+        }),
+    );
+    return candidates.map((c) => fetched.get(c.id) ?? c);
   }
 }
 

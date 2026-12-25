@@ -1,6 +1,8 @@
 import { createHash } from 'crypto';
 import {
   CandidateCommit,
+  MAX_DIFF_REQUESTS,
+  ScoredCommit,
   scoreCommits,
 } from '../apps/alert-service/src/correlation/commit-correlation';
 import { BACKGROUND_COMMITS } from './cases/background';
@@ -13,6 +15,7 @@ type BenchmarkCandidate = CandidateCommit & { id: string };
 /** What the ranking said about one case. */
 export interface CaseResult {
   case: BenchmarkCase;
+  ranked: Array<ScoredCommit<BenchmarkCandidate>>;
   /** Listed commit ids, best first. */
   listed: string[];
   /** The commit named as the likely cause, or null. */
@@ -60,17 +63,40 @@ export function commitsOf(item: BenchmarkCase): BenchmarkCommit[] {
   return [...item.commits, ...BACKGROUND_COMMITS];
 }
 
-/** Runs the production ranking on one case. */
-export function rankCase(item: BenchmarkCase): CaseResult {
-  const ranked = scoreCommits(
-    INCIDENT_AT,
-    commitsOf(item).map((c) => toCandidate(item, c)),
-    item.errors.map((e) => ({ message: e.message, stack: e.stack })),
-  );
+/**
+ * Runs the production ranking on one case, as the service does for a repository
+ * connected by webhook: rank on messages and file names, read the diffs of the
+ * best few, rank again. `diffs: false` stops after the first step, which is what
+ * happens when GitHub can't be read.
+ */
+export function rankCase(item: BenchmarkCase, diffs = true): CaseResult {
+  const full = commitsOf(item).map((c) => toCandidate(item, c));
+  const errors = item.errors.map((e) => ({
+    message: e.message,
+    stack: e.stack,
+    firstSeen: new Date(
+      INCIDENT_AT.getTime() - e.firstSeenMinutesBefore * 60000,
+    ),
+  }));
+  let known = full.map((c) => ({
+    ...c,
+    files: c.files.map((f) => ({ ...f, patch: null as string | null })),
+  }));
+  if (diffs) {
+    const read = scoreCommits(
+      INCIDENT_AT,
+      known,
+      errors,
+      MAX_DIFF_REQUESTS,
+    ).map((r) => r.commit.id);
+    known = known.map((c, i) => (read.includes(c.id) ? full[i] : c));
+  }
+  const ranked = scoreCommits(INCIDENT_AT, known, errors);
   return {
     case: item,
+    ranked,
     listed: ranked.map((r) => r.commit.id),
-    blamed: ranked[0]?.commit.id ?? null,
+    blamed: ranked.find((r) => r.likely)?.commit.id ?? null,
   };
 }
 

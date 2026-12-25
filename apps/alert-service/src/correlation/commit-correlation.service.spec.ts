@@ -1,5 +1,5 @@
 import { Repository } from 'typeorm';
-import { Commit, Project } from '@app/database';
+import { Commit, EvidenceItem, Project } from '@app/database';
 import { CommitCorrelationService } from './commit-correlation.service';
 import { GithubClient } from './github.client';
 
@@ -22,7 +22,12 @@ function setup(patch: string | null) {
   const update = jest.fn();
   const getCommit = jest.fn().mockResolvedValue({
     files: [
-      { ...file, additions: 1, deletions: 1, patch: '-old line\n+new line' },
+      {
+        ...file,
+        additions: 1,
+        deletions: 1,
+        patch: '@@ -3 +3 @@\n-old line\n+new line',
+      },
     ],
     additions: 1,
     deletions: 1,
@@ -53,5 +58,28 @@ describe('CommitCorrelationService', () => {
     const [suspect] = await service.correlate(project, startedAt, []);
     expect(getCommit).not.toHaveBeenCalled();
     expect(suspect.diffExcerpt).toContain('+stored');
+  });
+
+  it('ranks on the fetched diff and marks the likely cause', async () => {
+    const { service } = setup(null);
+    const evidence = [
+      {
+        message: 'boom',
+        stack: 'at f (src/cart/totals.ts:3:1)',
+        firstSeen: startedAt.toISOString(),
+      } as EvidenceItem,
+    ];
+    const [suspect] = await service.correlate(project, startedAt, evidence);
+    expect(suspect.likely).toBe(true);
+    expect(suspect.reasons.join()).toContain('at line 3');
+  });
+
+  it('keeps ranking when GitHub cannot be read', async () => {
+    const { service, getCommit, update } = setup(null);
+    getCommit.mockResolvedValue(null);
+    const suspects = await service.correlate(project, startedAt, []);
+    expect(suspects).toHaveLength(1);
+    expect(suspects[0]).toMatchObject({ likely: false, diffExcerpt: null });
+    expect(update).not.toHaveBeenCalled();
   });
 });
