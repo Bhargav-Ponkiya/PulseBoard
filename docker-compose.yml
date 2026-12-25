@@ -66,3 +66,4 @@ volumes:
   mongodb_data:
   mongodb_config:
   redis_data:
+  rabbitmq_data:
