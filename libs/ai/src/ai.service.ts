@@ -7,7 +7,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { embed, generateText, LanguageModel, Output } from 'ai';
 import Redis from 'ioredis';
-import { REDIS_CLIENT } from '@app/common';
+import { REDIS_CLIENT, regionNotice, RegionVerdict } from '@app/common';
 import { hashEmbedding } from './hash-embedding';
 import {
   buildMockRca,
@@ -18,9 +18,7 @@ import {
   rcaReportSchema,
   sanitizeRca,
 } from './rca-prompt';
-
-export const EMBEDDING_DIMENSIONS = 768;
-const MOCK_EMBEDDING_MODEL = 'mock-hash-v1';
+import { EMBEDDING_DIMENSIONS, MOCK_EMBEDDING_MODEL } from './saved-embeddings';
 
 export type RcaResult =
   | {
@@ -42,6 +40,8 @@ type CapKind = 'rca' | 'rca-demo' | 'embed';
 
 /**
  * Single entry point for every model call. Guarantees, regardless of caller:
+ * - no call for someone in a country where the free tier may not be used: every
+ *   method needs the region verdict of the person it works for;
  * - a hard timeout per call and a fallback chain of models;
  * - a daily cap per kind of call (stored in Redis), so the free Gemini quota
  *   cannot be exhausted by the public demo;
@@ -79,8 +79,12 @@ export class AiService {
     return this.mock || this.google !== null || this.groq !== null;
   }
 
-  /** Embeds an error message into a 768-dimension vector, or returns null (no key, cap reached, or error). */
-  async embedErrorText(text: string): Promise<EmbeddingResult | null> {
+  /** Embeds an error message into a 768-dimension vector, or returns null (region, no key, cap reached, or error). */
+  async embedErrorText(
+    text: string,
+    region: RegionVerdict,
+  ): Promise<EmbeddingResult | null> {
+    if (!region.live) return null;
     const input = text.slice(0, 2000);
     if (this.mock) {
       return {
@@ -121,8 +125,14 @@ export class AiService {
   /** Generates a grounded root-cause report, trying each configured model in turn. */
   async generateRca(
     input: RcaInput,
-    options: { demo: boolean },
+    options: { demo: boolean; region: RegionVerdict },
   ): Promise<RcaResult> {
+    if (!options.region.live) {
+      return {
+        status: 'skipped',
+        reason: `${regionNotice(options.region) ?? 'AI is off.'} The evidence below is complete.`,
+      };
+    }
     if (this.mock) {
       return {
         status: 'ready',
@@ -164,6 +174,10 @@ export class AiService {
           temperature: 0.2,
           maxOutputTokens: 1500,
           maxRetries: 1,
+          // Reasoning models think inside the output limit; keep that short.
+          ...(id.includes('gpt-oss')
+            ? { providerOptions: { groq: { reasoningEffort: 'low' } } }
+            : {}),
           timeout: this.timeoutMs(),
         });
         return {
@@ -212,10 +226,7 @@ export class AiService {
       for (const id of ids) models.push({ id, model: this.google(id) });
     }
     if (this.groq) {
-      const id = this.config.get<string>(
-        'GROQ_MODEL',
-        'llama-3.3-70b-versatile',
-      );
+      const id = this.config.get<string>('GROQ_MODEL', 'openai/gpt-oss-120b');
       models.push({ id: `groq/${id}`, model: this.groq(id) });
     }
     return models;

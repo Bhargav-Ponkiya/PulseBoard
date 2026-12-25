@@ -62,7 +62,10 @@ export class AuthService {
   ) {}
 
   /** Creates an account and starts a session. */
-  async register(dto: RegisterDto): Promise<SessionTokens> {
+  async register(
+    dto: RegisterDto,
+    country: string | null,
+  ): Promise<SessionTokens> {
     if (await this.users.exists({ where: { email: dto.email } })) {
       throw new ConflictException('An account with this email already exists');
     }
@@ -71,17 +74,18 @@ export class AuthService {
       name: dto.name,
       passwordHash: await bcrypt.hash(dto.password, BCRYPT_ROUNDS),
       isDemo: false,
+      country,
     });
     try {
       await this.users.save(user);
     } catch {
       throw new ConflictException('An account with this email already exists');
     }
-    return this.startSession(user, false);
+    return this.startSession(user, false, country);
   }
 
   /** Verifies credentials and starts a session. */
-  async login(dto: LoginDto): Promise<SessionTokens> {
+  async login(dto: LoginDto, country: string | null): Promise<SessionTokens> {
     const user = await this.users.findOne({
       where: { email: dto.email },
       select: {
@@ -91,6 +95,7 @@ export class AuthService {
         passwordHash: true,
         isActive: true,
         isDemo: true,
+        country: true,
         createdAt: true,
       },
     });
@@ -102,11 +107,14 @@ export class AuthService {
       throw new UnauthorizedException('Incorrect email or password');
     if (!user.isActive)
       throw new UnauthorizedException('This account is deactivated');
-    return this.startSession(user, dto.rememberMe ?? false);
+    return this.startSession(user, dto.rememberMe ?? false, country);
   }
 
   /** Rotates a refresh token: the old one stops working, a new pair is issued. */
-  async refresh(refreshToken: string): Promise<SessionTokens> {
+  async refresh(
+    refreshToken: string,
+    country: string | null,
+  ): Promise<SessionTokens> {
     let payload: RefreshTokenPayload;
     try {
       payload = await this.jwt.verifyAsync<RefreshTokenPayload>(refreshToken, {
@@ -126,7 +134,7 @@ export class AuthService {
     const user = await this.users.findOne({ where: { id: payload.sub } });
     if (!user || !user.isActive)
       throw new UnauthorizedException('This account is no longer active');
-    return this.startSession(user, false);
+    return this.startSession(user, false, country);
   }
 
   /** Ends the session belonging to this refresh token (other devices stay signed in). */
@@ -184,7 +192,11 @@ export class AuthService {
   private async startSession(
     user: User,
     rememberMe: boolean,
+    country: string | null,
   ): Promise<SessionTokens> {
+    // Background AI work for this person's projects follows their latest country.
+    if (user.country !== country)
+      await this.users.update({ id: user.id }, { country });
     const access = await this.signAccess(
       user,
       durationToSeconds(this.config.get<string>('JWT_ACCESS_EXPIRY') ?? '15m'),

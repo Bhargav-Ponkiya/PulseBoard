@@ -77,6 +77,7 @@ function RcaSection({ incident, onRetry, retrying, canRetry }: { incident: Incid
           <h2 className="font-display text-[15px] font-semibold">Root-cause report</h2>
           <span className={cn('rounded-full border px-2 py-0.5 text-2xs font-semibold uppercase tracking-wide', confidenceStyle[rca.confidence])}>{rca.confidence} confidence</span>
         </div>
+        {incident.rcaError && <p className="mt-2 text-xs text-ink-2">{incident.rcaError}</p>}
         <p className="mt-3 text-lg leading-snug text-ink">{rca.summary}</p>
       </div>
       <dl className="divide-y divide-line">
@@ -269,7 +270,7 @@ function Section({ title, description, children, empty }: { title: string; descr
 }
 
 export default function IncidentPage() {
-  const { project } = useProject();
+  const { project, region } = useProject();
   const { incidentId } = useParams<{ incidentId: string }>();
   const user = useSession((s) => s.user);
   const { data: incident, error, reload } = useApi<IncidentDetail>(`/projects/${project.id}/incidents/${incidentId}`);
@@ -363,7 +364,7 @@ export default function IncidentPage() {
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-6">
-          <RcaSection incident={incident} onRetry={() => act('rca', '/rca')} retrying={busy === 'rca'} canRetry={incident.rcaStatus !== 'pending'} />
+          <RcaSection incident={incident} onRetry={() => act('rca', '/rca')} retrying={busy === 'rca'} canRetry={incident.rcaStatus !== 'pending' && region?.live !== false} />
 
           <Section title="Suspect commits" description="Recent commits ranked by timing, files in the stack trace, and shared keywords" empty={incident.suspectCommits.length === 0 && 'No commits in the 48 hours before the incident. Connect the GitHub webhook in settings to see suspects.'}>
             <div className="space-y-3">

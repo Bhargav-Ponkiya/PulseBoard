@@ -11,7 +11,13 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CookieOptions, Request, Response } from 'express';
-import { AuthUser, CurrentUser, Public, RateLimit } from '@app/common';
+import {
+  AuthUser,
+  CurrentUser,
+  Public,
+  RateLimit,
+  VisitorRequest,
+} from '@app/common';
 import { AuthService } from './auth.service';
 import {
   ChangePasswordDto,
@@ -36,9 +42,13 @@ export class AuthController {
   @Post('register')
   async register(
     @Body() dto: RegisterDto,
+    @Req() req: VisitorRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthResult> {
-    return this.withCookie(res, await this.auth.register(dto));
+    return this.withCookie(
+      res,
+      await this.auth.register(dto, req.visitorCountry ?? null),
+    );
   }
 
   /** Signs in with email and password. */
@@ -48,9 +58,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() dto: LoginDto,
+    @Req() req: VisitorRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthResult> {
-    return this.withCookie(res, await this.auth.login(dto));
+    return this.withCookie(
+      res,
+      await this.auth.login(dto, req.visitorCountry ?? null),
+    );
   }
 
   /** Exchanges the refresh cookie for a new access token (and rotates the cookie). */
@@ -59,12 +73,15 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
   async refresh(
-    @Req() req: Request,
+    @Req() req: VisitorRequest,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthResult> {
     const token = this.readCookie(req);
     try {
-      return this.withCookie(res, await this.auth.refresh(token ?? ''));
+      return this.withCookie(
+        res,
+        await this.auth.refresh(token ?? '', req.visitorCountry ?? null),
+      );
     } catch (error) {
       res.clearCookie(REFRESH_COOKIE, this.cookieOptions(0));
       throw error;

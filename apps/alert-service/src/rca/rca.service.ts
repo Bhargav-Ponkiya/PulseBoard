@@ -1,8 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { AiService, RcaInput } from '@app/ai';
-import { LivePublisher } from '@app/common';
+import { AiRegionService, AiService, RcaInput } from '@app/ai';
+import { LivePublisher, RegionGate } from '@app/common';
 import { EventEnvelope } from '@app/contracts';
 import {
   Incident,
@@ -13,6 +13,11 @@ import {
 } from '@app/database';
 import { TimelineService } from '../incidents/timeline.service';
 import { NotifierService } from '../notify/notifier.service';
+import { savedDemoReport } from './saved-demo-report';
+
+/** The demo is shared, so its notes cannot say "your region": the reader may be someone else. */
+const DEMO_AI_OFF =
+  'No AI ran for this incident: the visitor who started it is in a place where Google’s free AI plan can’t be used, or that we couldn’t identify.';
 
 /** Builds the model input from an incident's stored evidence. Exported for tests. */
 export function toRcaInput(incident: Incident): RcaInput {
@@ -67,6 +72,8 @@ export class RcaService {
     private readonly incidents: Repository<Incident>,
     @InjectRepository(Project) private readonly projects: Repository<Project>,
     private readonly ai: AiService,
+    private readonly regions: AiRegionService,
+    private readonly gate: RegionGate,
     private readonly timeline: TimelineService,
     private readonly live: LivePublisher,
     private readonly notifier: NotifierService,
@@ -76,7 +83,7 @@ export class RcaService {
   async generate(
     event: EventEnvelope<'incident.rca_requested'>,
   ): Promise<void> {
-    const { incidentId, force, requestedBy } = event.payload;
+    const { incidentId, force, requestedBy, country } = event.payload;
     const incident = await this.incidents.findOne({
       where: { id: incidentId },
     });
@@ -87,9 +94,15 @@ export class RcaService {
       select: { id: true, isDemo: true },
     });
 
-    const result = await this.ai.generateRca(toRcaInput(incident), {
-      demo: project?.isDemo ?? false,
-    });
+    const input = toRcaInput(incident);
+    const demo = project?.isDemo ?? false;
+    const region = country
+      ? this.gate.verdict(country)
+      : await this.regions.forIncident(incident);
+    if (demo && !region.live && (await this.useSavedReport(incident, input)))
+      return;
+
+    const result = await this.ai.generateRca(input, { demo, region });
     if (result.status === 'ready') {
       const severity = result.report.severity as IncidentSeverity;
       await this.incidents.update(
@@ -132,7 +145,12 @@ export class RcaService {
       return;
     }
 
-    const message = result.status === 'failed' ? result.error : result.reason;
+    const message =
+      result.status === 'failed'
+        ? result.error
+        : demo && !region.live
+          ? DEMO_AI_OFF
+          : result.reason;
     await this.incidents.update(
       { id: incident.id },
       {
@@ -151,5 +169,41 @@ export class RcaService {
       stage: 'rca_failed',
     });
     this.logger.warn(`RCA for ${incident.id} not generated: ${message}`);
+  }
+
+  /** Attaches the saved demo report, labelled as such, if it fits the incident. */
+  private async useSavedReport(
+    incident: Incident,
+    input: RcaInput,
+  ): Promise<boolean> {
+    const saved = savedDemoReport(input);
+    if (!saved) return false;
+    await this.incidents.update(
+      { id: incident.id },
+      {
+        rcaStatus: RcaStatus.READY,
+        rca: saved.report,
+        rcaModel: `saved report, ${saved.model}, ${saved.writtenOn}`.slice(
+          0,
+          80,
+        ),
+        rcaError: `Saved report, written by Gemini for an earlier run of this simulation. ${DEMO_AI_OFF}`,
+        rcaLatencyMs: null,
+        rcaGeneratedAt: new Date(),
+        severity: saved.report.severity as IncidentSeverity,
+      },
+    );
+    await this.timeline.add(
+      incident.id,
+      'rca_ready',
+      `Saved root-cause report shown, no AI call made (${saved.model}, ${saved.writtenOn})`,
+      { model: saved.model, saved: true },
+    );
+    await this.live.publish(incident.projectId, {
+      type: 'INCIDENT_UPDATED',
+      incidentId: incident.id,
+      stage: 'rca_ready',
+    });
+    return true;
   }
 }

@@ -243,6 +243,14 @@ export interface PlatformStatus {
   ai: { available: boolean; embeddingModel: string; vectorSearch: 'atlas' | 'fallback' | 'unknown' };
 }
 
+/** Whether AI may run for this visitor, and one plain line saying why not. */
+export interface Region {
+  country: string | null;
+  live: boolean;
+  reason: 'allowed' | 'paid_only' | 'unavailable' | 'unknown';
+  notice: string | null;
+}
+
 export interface DemoStatus {
   enabled: boolean;
   projectId: string | null;

@@ -126,7 +126,7 @@ function UserBlock() {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { project } = useProject();
+  const { project, region } = useProject();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const base = `/app/${project.id}`;
@@ -183,6 +183,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               Create your own workspace
             </Link>
           </div>
+        )}
+        {region?.notice && (
+          <p role="note" className="border-b border-line bg-warn/[0.06] px-4 py-2.5 text-center text-xs text-ink-2 sm:px-8">
+            {region.notice} {project.isDemo ? 'You still get the ranked suspects, the evidence and a saved report.' : 'You still get the ranked suspects and the evidence.'}
+          </p>
         )}
         <main id="main" className="mx-auto w-full max-w-[1200px] px-4 py-6 sm:px-8 sm:py-8">
           {children}

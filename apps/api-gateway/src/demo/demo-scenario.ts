@@ -1,3 +1,5 @@
+import { normalizeMessage } from '@app/contracts';
+
 /**
  * Fictional demo workspace: a small online shop ("Acme Shop") with three
  * services. Everything here is sample data, labelled as such in the UI; no
@@ -204,3 +206,10 @@ export const BACKGROUND_LINES: Array<{
     message: 'GET /api/products/sku-2231 200 in 22ms',
   },
 ];
+
+/** The demo's two error texts exactly as they are embedded: the past incident's, then the simulated one's. */
+export const demoEmbeddingTexts = (): [string, string] => {
+  const text = (error: string): string =>
+    `${SIMULATED_SERVICE}: ${normalizeMessage(error.split('\n')[0])}`;
+  return [text(PAST_INCIDENT.error), text(SIMULATED_ERROR)];
+};

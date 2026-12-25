@@ -1,7 +1,7 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, Logger } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import { ConfigService } from '@nestjs/config';
-import { bootstrapService, visitorIpMiddleware } from '@app/common';
+import { bootstrapService, visitorMiddleware } from '@app/common';
 import { splitList } from '@app/config';
 import { EventPublisher } from '@app/rabbitmq';
 import { AppModule } from './app.module';
@@ -21,11 +21,13 @@ export async function bootstrapGateway(
     rawBody: true,
     corsOrigins: (config) => splitList(config.get<string>('FRONTEND_URL')),
     configure: (nest) => {
-      nest.use(
-        visitorIpMiddleware(
-          nest.get(ConfigService).get<string>('PROXY_SECRET'),
-        ),
-      );
+      const config = nest.get(ConfigService);
+      const proxySecret = config.get<string>('PROXY_SECRET');
+      if (!proxySecret && config.get<boolean>('REGION_GATE') !== false)
+        new Logger('RegionGate').warn(
+          'PROXY_SECRET is not set, so no visitor has a known country and AI stays off for everyone',
+        );
+      nest.use(visitorMiddleware(proxySecret));
       nest.use(cookieParser());
       nest.useBodyParser('json', { limit: '256kb' });
     },

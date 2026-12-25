@@ -1,0 +1,29 @@
+{
+  "model": "gemini-flash-lite-latest",
+  "writtenOn": "2026-12-25",
+  "commitMessage": "checkout: apply member discount before tax",
+  "errorMessage": "TypeError: Cannot read properties of undefined (reading 'price') in computeTotals (src/cart/totals.ts:48)",
+  "report": {
+    "summary": "The checkout-api service is failing with a TypeError when computing cart totals because a recent commit assumes all items have a variant with a price.",
+    "severity": "critical",
+    "followUps": [
+      "Add defensive checks or fallback to item.product.price if item.variant is undefined.",
+      "Add unit tests for cart items without variants during member discount calculations."
+    ],
+    "confidence": "high",
+    "immediateFix": "revert {{sha}}",
+    "citedEvidence": [
+      {
+        "ref": "E1",
+        "why": "Shows the exact TypeError reading 'price' in computeTotals at src/cart/totals.ts:48."
+      },
+      {
+        "ref": "C1",
+        "why": "Modified src/cart/totals.ts to read item.variant.price right before the incident started."
+      }
+    ],
+    "probableCause": "Commit {{sha7}} changed item.product.price to item.variant.price in src/cart/totals.ts, causing a TypeError when cart items lack a variant.",
+    "confidenceReason": "The error stack points directly to the line in src/cart/totals.ts modified by commit C1 just 3 minutes before the incident.",
+    "suspectCommitSha": "{{sha}}"
+  }
+}

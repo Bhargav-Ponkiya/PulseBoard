@@ -13,6 +13,7 @@ import {
   CurrentUser,
   DemoAllowed,
   Public,
+  VisitorRequest,
 } from '@app/common';
 import {
   DemoService,
@@ -46,8 +47,8 @@ export class DemoController {
   @HttpCode(HttpStatus.ACCEPTED)
   simulate(
     @CurrentUser() user: AuthUser,
-    @Req() req: Request,
+    @Req() req: VisitorRequest,
   ): Promise<SimulationTicket> {
-    return this.demo.simulate(user, clientIp(req));
+    return this.demo.simulate(user, clientIp(req), req.visitorCountry ?? null);
   }
 }

@@ -51,6 +51,7 @@ import { OverviewController, OverviewService } from './overview/overview';
 import { ProjectAccessService } from './projects/project-access.service';
 import { ProjectsController } from './projects/projects.controller';
 import { ProjectsService } from './projects/projects.service';
+import { RegionController } from './region/region.controller';
 import { GatewayHealthChecks, StatusController } from './status/status';
 import {
   GithubWebhookController,
@@ -101,6 +102,7 @@ import {
     InternalController,
     StatusController,
     IngestProxyController,
+    RegionController,
   ],
   providers: [
     { provide: APP_GUARD, useClass: JwtGuard },

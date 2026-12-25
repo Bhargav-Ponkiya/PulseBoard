@@ -34,6 +34,13 @@ export class User extends BaseEntity {
   @Column({ type: 'boolean', default: false })
   isDemo: boolean;
 
+  /**
+   * Country of the latest sign-in or session refresh, as seen by the website's
+   * host. Decides whether background AI work may run for this person's projects.
+   */
+  @Column({ type: 'varchar', length: 2, nullable: true })
+  country: string | null;
+
   @OneToMany(() => Project, (project) => project.user)
   projects: Project[];
 }

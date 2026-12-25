@@ -26,6 +26,7 @@ export const urls = {
   rabbitApi: env('TEST_RABBITMQ_API', 'http://guest:guest@localhost:15672'),
 };
 const DB = 'pulseboard_test';
+const PROXY_SECRET = 'integration-test-proxy-secret';
 const PORT = Number(env('TEST_PORT', '3205'));
 export const API = `http://127.0.0.1:${PORT}`;
 const RUNTIME = join(__dirname, '../../dist/apps/runtime/main.js');
@@ -85,6 +86,12 @@ export async function resetInfrastructure(): Promise<void> {
   await rabbitApi('PUT', `vhosts/${DB}`);
 }
 
+/** Headers the website's proxy adds for a visitor from this country. */
+export const visitorFrom = (country: string): Record<string, string> => ({
+  'x-proxy-secret': PROXY_SECRET,
+  'x-visitor-country': country,
+});
+
 export class Runtime {
   private child: ChildProcess | null = null;
   output = '';
@@ -123,7 +130,7 @@ export class Runtime {
         SERVICE_HEALTH_URLS:
           'ingestor-service=http://127.0.0.1:3203,alert-service=http://127.0.0.1:3204,poller-service=http://127.0.0.1:3202',
         AI_PROVIDER: 'mock',
-        PROXY_SECRET: 'integration-test-proxy-secret',
+        PROXY_SECRET,
         DEMO_ENABLED: 'false',
         ALLOW_PRIVATE_MONITOR_TARGETS: 'true',
         ...this.extraEnv,
@@ -234,8 +241,12 @@ export interface Workspace {
 }
 
 /** Registers a user and creates a project with threshold 5 errors / 60 s. */
-export async function createWorkspace(name: string): Promise<Workspace> {
+export async function createWorkspace(
+  name: string,
+  headers: Record<string, string> = visitorFrom('IN'),
+): Promise<Workspace> {
   const user = await http<{ accessToken: string }>('POST', '/auth/register', {
+    headers,
     body: {
       email: `${name}@example.test`,
       password: 'integration-pass-1',

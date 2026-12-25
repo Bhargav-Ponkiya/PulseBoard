@@ -94,6 +94,8 @@ export const rcaRequestedSchema = z.object({
   requestedBy: z.string().max(100),
   /** Regenerate even if a report already exists. */
   force: z.boolean().default(false),
+  /** Verified country of the person who asked; null when the pipeline asked. */
+  country: z.string().length(2).nullable().default(null),
 });
 export type RcaRequested = z.infer<typeof rcaRequestedSchema>;
 

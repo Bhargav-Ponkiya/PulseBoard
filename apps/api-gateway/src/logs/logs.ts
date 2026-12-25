@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Query,
+  Req,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -22,7 +23,14 @@ import {
 } from 'class-validator';
 import { Model, QueryFilter } from 'mongoose';
 import { AiService } from '@app/ai';
-import { AuthUser, CurrentUser, RateLimit } from '@app/common';
+import {
+  AuthUser,
+  CurrentUser,
+  RateLimit,
+  RegionGate,
+  RegionVerdict,
+  VisitorRequest,
+} from '@app/common';
 import { LOG_LEVELS, LogLevel } from '@app/contracts';
 import { ErrorSignature, findSimilarSignatures, Log } from '@app/database';
 import { ProjectAccessService } from '../projects/project-access.service';
@@ -98,6 +106,7 @@ export class LogsService {
     private readonly signatures: Model<ErrorSignature>,
     private readonly access: ProjectAccessService,
     private readonly ai: AiService,
+    private readonly gate: RegionGate,
   ) {}
 
   /** Lists log lines, newest first, with filters and a timestamp cursor. */
@@ -173,12 +182,14 @@ export class LogsService {
     user: AuthUser,
     projectId: string,
     text: string,
+    region: RegionVerdict,
   ): Promise<{
     method: string;
     matches: Array<ErrorGroupView & { similarity: number }>;
   }> {
     await this.access.require(user, projectId);
-    const embedded = await this.ai.embedErrorText(text);
+    this.gate.require(region);
+    const embedded = await this.ai.embedErrorText(text, region);
     if (!embedded)
       throw new ServiceUnavailableException(
         'Semantic search is unavailable right now (AI not configured or daily limit reached).',
@@ -209,7 +220,10 @@ export class LogsService {
 
 @Controller('projects/:projectId/logs')
 export class LogsController {
-  constructor(private readonly logs: LogsService) {}
+  constructor(
+    private readonly logs: LogsService,
+    private readonly gate: RegionGate,
+  ) {}
 
   /** Lists log lines. */
   @Get()
@@ -241,10 +255,16 @@ export class LogsController {
     @CurrentUser() user: AuthUser,
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @Query() query: SimilarQuery,
+    @Req() req: VisitorRequest,
   ): Promise<{
     method: string;
     matches: Array<ErrorGroupView & { similarity: number }>;
   }> {
-    return this.logs.similar(user, projectId, query.q);
+    return this.logs.similar(
+      user,
+      projectId,
+      query.q,
+      this.gate.forRequest(req),
+    );
   }
 }

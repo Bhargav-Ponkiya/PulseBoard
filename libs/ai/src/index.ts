@@ -1,5 +1,7 @@
 export { AiModule } from './ai.module';
-export { AiService, EMBEDDING_DIMENSIONS } from './ai.service';
+export { AiService } from './ai.service';
+export { AiRegionService } from './ai-region.service';
+export { EMBEDDING_DIMENSIONS, savedEmbedding } from './saved-embeddings';
 export type { EmbeddingResult, RcaResult } from './ai.service';
 export {
   buildMockRca,

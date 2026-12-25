@@ -73,5 +73,9 @@ export {
 export { IS_PUBLIC_KEY } from './decorators/public.decorator';
 export type { AuthUser } from './interfaces/auth-user.interface';
 export { LivePublisher } from './live/live-publisher';
-export { visitorIpMiddleware } from './rate-limit/visitor-ip.middleware';
+export { visitorMiddleware } from './region/visitor.middleware';
+export { RegionGate } from './region/region.gate';
+export type { VisitorRequest } from './region/region.gate';
+export { parseCountry, regionNotice, regionVerdict } from './region/region';
+export type { RegionReason, RegionVerdict } from './region/region';
 export { closeOnSignal } from './bootstrap/graceful-shutdown';

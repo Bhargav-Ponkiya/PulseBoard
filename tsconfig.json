@@ -62,6 +62,7 @@
     "strictPropertyInitialization": false,
     "useUnknownInCatchVariables": true,
     "noImplicitOverride": true,
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    "resolveJsonModule": true
   }
 }

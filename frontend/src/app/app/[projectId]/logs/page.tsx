@@ -212,6 +212,7 @@ function ErrorsTab({ projectId }: { projectId: string }) {
 }
 
 function SemanticTab({ projectId }: { projectId: string }) {
+  const { region } = useProject();
   const [q, setQ] = useState('');
   const [result, setResult] = useState<{ method: string; matches: ErrorGroup[] } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -239,10 +240,11 @@ function SemanticTab({ projectId }: { projectId: string }) {
           Error text
         </label>
         <Input id="semantic-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="e.g. price is undefined during checkout" maxLength={500} />
-        <Button type="submit" variant="primary" loading={loading} className="h-10">
+        <Button type="submit" variant="primary" loading={loading} disabled={region?.live === false} className="h-10">
           {!loading && <Sparkles className="h-4 w-4" aria-hidden />} Search
         </Button>
       </form>
+      {region?.live === false && <Notice className="mx-5 mb-5">Search by meaning needs AI, which is off for you. The text filter on the log stream works as usual.</Notice>}
       {error && <Notice tone="warn" className="mx-5 mb-5">{error}</Notice>}
       {result &&
         (result.matches.length === 0 ? (

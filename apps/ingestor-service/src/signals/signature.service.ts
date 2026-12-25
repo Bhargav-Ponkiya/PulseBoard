@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { AnyBulkWriteOperation, Connection, Model } from 'mongoose';
-import { AiService } from '@app/ai';
+import { AiRegionService, AiService } from '@app/ai';
 import { normalizeMessage } from '@app/contracts';
 import { ensureSignatureVectorIndex, ErrorSignature } from '@app/database';
 import { errorMessage } from '@app/common';
@@ -20,6 +20,8 @@ export interface ErrorLogForSignature {
 
 const BACKFILL_INTERVAL_MS = 10 * 60 * 1000;
 const BACKFILL_BATCH = 20;
+/** How long the backfill leaves a project alone after its region ruled AI out. */
+const BLOCKED_MS = 60 * 60 * 1000;
 
 /**
  * Maintains one document per distinct error (fingerprint) and its embedding.
@@ -34,6 +36,7 @@ export class SignatureService
   private readonly logger = new Logger(SignatureService.name);
   private readonly queue: Array<{ projectId: string; fingerprint: string }> =
     [];
+  private readonly blockedUntil = new Map<string, number>();
   private draining = false;
   private backfillTimer: NodeJS.Timeout | null = null;
 
@@ -42,6 +45,7 @@ export class SignatureService
     private readonly signatures: Model<ErrorSignature>,
     @InjectConnection() private readonly connection: Connection,
     private readonly ai: AiService,
+    private readonly regions: AiRegionService,
   ) {}
 
   /** Ensures the vector index exists and starts the embedding backfill loop. */
@@ -135,12 +139,18 @@ export class SignatureService
     projectId: string,
     fingerprint: string,
   ): Promise<void> {
+    const region = await this.regions.forProject(projectId);
+    if (!region.live) {
+      this.blockedUntil.set(projectId, Date.now() + BLOCKED_MS);
+      return;
+    }
     const signature = await this.signatures
       .findOne({ projectId, fingerprint }, { normalizedMessage: 1, service: 1 })
       .lean();
     if (!signature) return;
     const result = await this.ai.embedErrorText(
       `${signature.service}: ${signature.normalizedMessage}`,
+      region,
     );
     if (!result) return;
     await this.signatures.updateOne(
@@ -151,9 +161,14 @@ export class SignatureService
 
   private async backfill(): Promise<void> {
     try {
+      for (const [projectId, until] of this.blockedUntil)
+        if (until <= Date.now()) this.blockedUntil.delete(projectId);
       const missing = await this.signatures
         .find(
-          { embeddingModel: { $ne: this.ai.embeddingModel } },
+          {
+            embeddingModel: { $ne: this.ai.embeddingModel },
+            projectId: { $nin: [...this.blockedUntil.keys()] },
+          },
           { projectId: 1, fingerprint: 1 },
         )
         .sort({ lastSeen: -1 })

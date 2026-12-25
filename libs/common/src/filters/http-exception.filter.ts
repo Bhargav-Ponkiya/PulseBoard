@@ -20,6 +20,7 @@ function getErrorCode(status: number, defaultCode: string): string {
     [HttpStatus.CONFLICT]: 'CONFLICT',
     [HttpStatus.TOO_MANY_REQUESTS]: 'RATE_LIMITED',
     [HttpStatus.UNPROCESSABLE_ENTITY]: 'VALIDATION_ERROR',
+    451: 'REGION_RESTRICTED',
     [HttpStatus.INTERNAL_SERVER_ERROR]: 'INTERNAL_ERROR',
     [HttpStatus.SERVICE_UNAVAILABLE]: 'SERVICE_UNAVAILABLE',
   };

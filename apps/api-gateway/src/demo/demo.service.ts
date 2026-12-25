@@ -14,7 +14,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import Redis from 'ioredis';
 import { Model } from 'mongoose';
 import { In, Not, Repository } from 'typeorm';
-import { AiService } from '@app/ai';
+import { AiRegionService, AiService, savedEmbedding } from '@app/ai';
 import {
   AlertGate,
   AuthUser,
@@ -44,6 +44,7 @@ import { AuthService } from '../auth/auth.service';
 import { AuthResult } from '../auth/token.types';
 import {
   BACKGROUND_LINES,
+  demoEmbeddingTexts,
   DEMO_PROJECT,
   DEMO_SERVICES,
   DEMO_USER,
@@ -109,6 +110,7 @@ export class DemoService implements OnApplicationBootstrap {
     private readonly signatures: Model<ErrorSignature>,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly ai: AiService,
+    private readonly regions: AiRegionService,
     private readonly gate: AlertGate,
     private readonly publisher: EventPublisher,
     private readonly live: LivePublisher,
@@ -173,7 +175,11 @@ export class DemoService implements OnApplicationBootstrap {
   }
 
   /** Starts a simulated incident in the demo workspace (one at a time, rate-limited). */
-  async simulate(user: AuthUser, ip: string): Promise<SimulationTicket> {
+  async simulate(
+    user: AuthUser,
+    ip: string,
+    country: string | null,
+  ): Promise<SimulationTicket> {
     this.assertEnabled();
     if (!user.isDemo)
       throw new ForbiddenException(
@@ -190,6 +196,7 @@ export class DemoService implements OnApplicationBootstrap {
         'A simulation is already running. Watch it on the dashboard; it finishes in under a minute.',
       );
     }
+    const simulationId = randomUUID();
     try {
       await this.limiter.consume(
         `demo:simulate:${ip}`,
@@ -205,6 +212,7 @@ export class DemoService implements OnApplicationBootstrap {
       );
       await this.closeActiveIncidents(projectId);
       await this.clearPreviousRun(projectId);
+      await this.regions.rememberRun(simulationId, country);
     } catch (error) {
       await this.redis.del(LOCK_KEY);
       throw error;
@@ -213,7 +221,6 @@ export class DemoService implements OnApplicationBootstrap {
     const project = await this.projects.findOneOrFail({
       where: { id: projectId },
     });
-    const simulationId = randomUUID();
     void this.run(projectId, simulationId);
     return {
       simulationId,
@@ -334,12 +341,17 @@ export class DemoService implements OnApplicationBootstrap {
   }
 
   /**
-   * Each run starts from a clean slate: the previous run's simulated commit and
-   * the error-rate counters are removed, so counts and suspects describe this
+   * Each run starts from a clean slate: the previous run's simulated commit,
+   * its error logs and the error-rate counters are removed, so counts and suspects describe this
    * run only.
    */
   private async clearPreviousRun(projectId: string): Promise<void> {
     await this.commits.delete({ projectId, source: 'simulation' });
+    await this.logs.deleteMany({
+      projectId,
+      service: SIMULATED_SERVICE,
+      level: 'error',
+    });
     for (const pattern of [
       `errrate:${projectId}:*`,
       `errors:last:${projectId}:*`,
@@ -391,6 +403,7 @@ export class DemoService implements OnApplicationBootstrap {
         service: SIMULATED_SERVICE,
       });
 
+      await this.seedSimulatedSignature(projectId);
       await sleep(600);
       await this.publisher.publish(
         'log.received',
@@ -448,6 +461,37 @@ export class DemoService implements OnApplicationBootstrap {
     } finally {
       await this.redis.del(LOCK_KEY);
     }
+  }
+
+  /** Gives the simulated error its saved vector, so similar incidents are found without a model call. */
+  private async seedSimulatedSignature(projectId: string): Promise<void> {
+    const message = SIMULATED_ERROR.split('\n')[0];
+    const normalizedMessage = normalizeMessage(message);
+    const embedding = savedEmbedding(
+      demoEmbeddingTexts()[1],
+      this.ai.embeddingModel,
+    );
+    if (!embedding) return;
+    const now = new Date();
+    await this.signatures.updateOne(
+      {
+        projectId,
+        fingerprint: fingerprintMessage(SIMULATED_SERVICE, message),
+      },
+      {
+        $setOnInsert: {
+          service: SIMULATED_SERVICE,
+          normalizedMessage,
+          sampleMessage: message,
+          occurrences: 0,
+          firstSeen: now,
+          lastSeen: now,
+          incidents: [],
+        },
+        $set: { embedding, embeddingModel: this.ai.embeddingModel },
+      },
+      { upsert: true },
+    );
   }
 
   /** Creates the demo user, project, monitor, commit history, background logs and one past incident. */
@@ -705,8 +749,9 @@ export class DemoService implements OnApplicationBootstrap {
     );
 
     const normalized = normalizeMessage(PAST_INCIDENT.error.split('\n')[0]);
-    const embedding = await this.ai.embedErrorText(
-      `${SIMULATED_SERVICE}: ${normalized}`,
+    const embedding = savedEmbedding(
+      demoEmbeddingTexts()[0],
+      this.ai.embeddingModel,
     );
     await this.signatures.updateOne(
       { projectId, fingerprint: pastFingerprint },
@@ -720,8 +765,8 @@ export class DemoService implements OnApplicationBootstrap {
           occurrences: 14,
           firstSeen: pastStart,
           lastSeen: new Date(pastStart.getTime() + 3 * 60_000),
-          embedding: embedding?.vector,
-          embeddingModel: embedding?.model ?? null,
+          embedding: embedding ?? undefined,
+          embeddingModel: embedding ? this.ai.embeddingModel : null,
           incidents: [
             {
               incidentId: past.id,
@@ -737,7 +782,7 @@ export class DemoService implements OnApplicationBootstrap {
     );
     if (!embedding)
       this.logger.warn(
-        'Demo seeded without an embedding (AI unavailable): similar-incident matching will be empty',
+        `No saved demo embedding for ${this.ai.embeddingModel}: similar-incident matching will be empty`,
       );
   }
 }

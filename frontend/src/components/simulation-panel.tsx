@@ -15,7 +15,7 @@ type StepKey = 'commit' | 'errors' | 'alert' | 'suppressed' | 'evidence' | 'comm
 interface Step {
   key: StepKey;
   label: string;
-  detail: (run: RunState) => string;
+  detail: (run: RunState, aiOff: boolean) => string;
 }
 
 interface RunState {
@@ -37,7 +37,7 @@ const STEPS: Step[] = [
   { key: 'evidence', label: 'Evidence collected', detail: () => 'error groups, stack traces and affected files' },
   { key: 'commits', label: 'Suspect commit identified', detail: () => 'scored by timing, touched files and keywords' },
   { key: 'similar', label: 'Similar past incidents found', detail: () => 'vector search over past error signatures' },
-  { key: 'rca', label: 'Root-cause report written', detail: (r) => (r.rcaFailed ? 'AI unavailable: evidence is complete, report can be retried' : 'evidence-cited, with a confidence level') },
+  { key: 'rca', label: 'Root-cause report written', detail: (r, aiOff) => (r.rcaFailed ? 'AI unavailable: evidence is complete' : aiOff ? 'saved from an earlier run, no AI call made' : 'evidence-cited, with a confidence level') },
 ];
 
 const MAX_RUN_MS = 90_000;
@@ -52,7 +52,8 @@ function isComplete(run: RunState): boolean {
 
 /** Runs the demo simulation and narrates each pipeline stage as it really happens. */
 export function SimulationPanel() {
-  const { project } = useProject();
+  const { project, region } = useProject();
+  const aiOff = region?.live === false;
   const [run, setRun] = useState<RunState | null>(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +128,7 @@ export function SimulationPanel() {
         <div>
           <h2 className="font-display text-[15px] font-semibold tracking-tight">Simulate an incident</h2>
           <p className="mt-0.5 max-w-xl text-xs leading-relaxed text-ink-3">
-            Pushes a bad commit to the sample checkout service and streams real error logs through the pipeline: RabbitMQ, the ingestor, the alert gate, the alert service and Gemini. Times below are measured in your browser.
+            Pushes a bad commit to the sample checkout service and streams real error logs through the pipeline: RabbitMQ, the ingestor, the alert gate{aiOff ? ' and the alert service' : ', the alert service and Gemini'}. Times below are measured in your browser.
           </p>
         </div>
         <Button variant="primary" onClick={start} loading={starting} disabled={Boolean(run && !done)} className="shrink-0">
@@ -152,7 +153,7 @@ export function SimulationPanel() {
                   <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
                     <div className="min-w-0">
                       <p className={cn('text-sm', at ? 'text-ink' : isActive ? 'text-ink-2' : 'text-ink-3')}>{step.label}</p>
-                      {(at || isActive) && <p className="text-xs text-ink-3">{step.detail(run)}</p>}
+                      {(at || isActive) && <p className="text-xs text-ink-3">{step.detail(run, aiOff)}</p>}
                     </div>
                     <span className="num font-mono text-xs text-ink-3">{at ? elapsed(at) : isActive ? `+${((now - run.startedAt) / 1000).toFixed(1)}s` : ''}</span>
                   </div>

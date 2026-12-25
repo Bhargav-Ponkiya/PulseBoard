@@ -65,9 +65,11 @@ const ai = z.object({
   GEMINI_EMBEDDING_MODEL: z.string().default('gemini-embedding-2'),
   GEMINI_TIMEOUT_MS: int(25000, 1000),
   GROQ_API_KEY: z.string().optional(),
-  GROQ_MODEL: z.string().default('llama-3.3-70b-versatile'),
+  GROQ_MODEL: z.string().default('openai/gpt-oss-120b'),
   AI_RCA_DAILY_LIMIT: int(60, 0),
   AI_EMBED_DAILY_LIMIT: int(800, 0),
+  /** Keeps AI off where Gemini's free tier may not be used. Only a paid plan or local development may turn it off. */
+  REGION_GATE: bool(true),
   /** Separate, lower cap for RCAs triggered from the public demo. */
   AI_DEMO_RCA_DAILY_LIMIT: int(40, 0),
 });
@@ -97,7 +99,7 @@ export const gatewayEnv = baseEnv
     COOKIE_SECURE: bool(false),
     ALLOW_PRIVATE_MONITOR_TARGETS: bool(false),
     TRUST_PROXY: bool(false),
-    /** Shared with the website's proxy, so it can vouch for the visitor's IP. */
+    /** Shared with the website's proxy, so it can vouch for the visitor's IP and country. */
     PROXY_SECRET: z.string().min(16).optional(),
   });
 export type GatewayEnv = z.infer<typeof gatewayEnv>;
@@ -141,7 +143,12 @@ export function validateEnv<S extends z.ZodType<Record<string, unknown>>>(
   schema: S,
   serviceName: string,
 ): (config: Record<string, unknown>) => z.infer<S> {
-  return (config) => {
+  return (raw) => {
+    // Render tells a service its own public address, so nobody has to.
+    const config =
+      !raw.PUBLIC_API_URL && raw.RENDER_EXTERNAL_URL
+        ? { ...raw, PUBLIC_API_URL: raw.RENDER_EXTERNAL_URL }
+        : raw;
     const parsed = schema.safeParse(config);
     if (parsed.success) return parsed.data;
     const problems = parsed.error.issues

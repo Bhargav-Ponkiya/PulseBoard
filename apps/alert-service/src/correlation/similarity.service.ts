@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AiService } from '@app/ai';
+import { RegionVerdict } from '@app/common';
 import {
   ErrorSignature,
   findSimilarSignatures,
@@ -29,6 +30,7 @@ export class SimilarityService {
     projectId: string,
     fingerprint: string,
     currentIncidentId: string,
+    region: RegionVerdict,
   ): Promise<SimilarIncident[]> {
     const signature = await this.signatures
       .findOne({ projectId, fingerprint })
@@ -41,26 +43,34 @@ export class SimilarityService {
     if (!vector || vector.length === 0) {
       const embedded = await this.ai.embedErrorText(
         `${signature.service}: ${signature.normalizedMessage}`,
+        region,
       );
-      if (!embedded) return [];
-      vector = embedded.vector;
-      await this.signatures.updateOne(
-        { projectId, fingerprint },
-        {
-          $set: { embedding: embedded.vector, embeddingModel: embedded.model },
-        },
-      );
+      if (embedded) {
+        vector = embedded.vector;
+        await this.signatures.updateOne(
+          { projectId, fingerprint },
+          {
+            $set: {
+              embedding: embedded.vector,
+              embeddingModel: embedded.model,
+            },
+          },
+        );
+      }
     }
 
-    const { method, matches } = await findSimilarSignatures(this.signatures, {
-      projectId,
-      vector,
-      embeddingModel: this.ai.embeddingModel,
-      excludeFingerprints: [fingerprint],
-      limit: 3,
-      minSimilarity: MIN_SIMILARITY,
-      withIncidentsOnly: true,
-    });
+    // Without a vector, repeats of exactly the same error are still found.
+    const { method, matches } = vector?.length
+      ? await findSimilarSignatures(this.signatures, {
+          projectId,
+          vector,
+          embeddingModel: this.ai.embeddingModel,
+          excludeFingerprints: [fingerprint],
+          limit: 3,
+          minSimilarity: MIN_SIMILARITY,
+          withIncidentsOnly: true,
+        })
+      : { method: 'cosine_fallback' as const, matches: [] };
 
     const exact = [...(signature.incidents ?? [])]
       .filter((i) => i.incidentId !== currentIncidentId)

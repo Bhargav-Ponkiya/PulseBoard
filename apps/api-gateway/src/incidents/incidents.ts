@@ -11,6 +11,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  Req,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Transform, Type } from 'class-transformer';
@@ -32,6 +33,9 @@ import {
   DemoAllowed,
   LivePublisher,
   RateLimit,
+  RegionGate,
+  RegionVerdict,
+  VisitorRequest,
 } from '@app/common';
 import {
   Incident,
@@ -107,6 +111,7 @@ export class IncidentsService {
     private readonly access: ProjectAccessService,
     private readonly publisher: EventPublisher,
     private readonly live: LivePublisher,
+    private readonly gate: RegionGate,
   ) {}
 
   /** Lists incidents, newest first, with a cursor on startedAt. */
@@ -214,8 +219,10 @@ export class IncidentsService {
     user: AuthUser,
     projectId: string,
     incidentId: string,
+    region: RegionVerdict,
   ): Promise<{ accepted: true }> {
     const incident = await this.require(user, projectId, incidentId);
+    this.gate.require(region);
     await this.incidents.update(
       { id: incident.id },
       { rcaStatus: RcaStatus.PENDING, rcaError: null },
@@ -234,6 +241,7 @@ export class IncidentsService {
       incidentId,
       requestedBy: user.name,
       force: true,
+      country: region.country,
     });
     return { accepted: true };
   }
@@ -297,7 +305,10 @@ export function toSummary(i: Incident): IncidentSummary {
 
 @Controller('projects/:projectId/incidents')
 export class IncidentsController {
-  constructor(private readonly incidents: IncidentsService) {}
+  constructor(
+    private readonly incidents: IncidentsService,
+    private readonly gate: RegionGate,
+  ) {}
 
   /** Lists incidents. */
   @Get()
@@ -350,8 +361,14 @@ export class IncidentsController {
     @CurrentUser() user: AuthUser,
     @Param('projectId', ParseUUIDPipe) projectId: string,
     @Param('incidentId', ParseUUIDPipe) incidentId: string,
+    @Req() req: VisitorRequest,
   ): Promise<{ accepted: true }> {
-    return this.incidents.retryRca(user, projectId, incidentId);
+    return this.incidents.retryRca(
+      user,
+      projectId,
+      incidentId,
+      this.gate.forRequest(req),
+    );
   }
 
   /** Adds a timeline note. */

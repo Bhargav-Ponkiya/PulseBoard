@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
+import { AiRegionService } from '@app/ai';
 import { LivePublisher } from '@app/common';
 import { EventEnvelope } from '@app/contracts';
 import {
@@ -58,6 +59,7 @@ export class IncidentPipeline {
     private readonly live: LivePublisher,
     private readonly publisher: EventPublisher,
     private readonly active: ActiveIncidentRegistry,
+    private readonly regions: AiRegionService,
   ) {}
 
   /** Handles incident.triggered: creates (or resumes) the incident and runs every stage. */
@@ -148,6 +150,7 @@ export class IncidentPipeline {
             incident.projectId,
             topFingerprint,
             incident.id,
+            await this.regions.forIncident(incident),
           )
         : [];
     incident.similarIncidents = similar;
